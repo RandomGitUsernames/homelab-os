@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"homelab-agent/internal/auth"
 	"homelab-agent/internal/safeops"
 	"net/http"
 	"net/http/httptest"
@@ -45,6 +46,77 @@ func TestMutationContract(t *testing.T) {
 		if rr.Code != tc.want {
 			t.Errorf("%v = %d", tc, rr.Code)
 		}
+	}
+}
+
+func TestSpeedStreamCookieSSEWithoutFetchMetadata(t *testing.T) {
+	installTestSite(t)
+	service := securityMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(204) }))
+	stream := func(t *testing.T, mutate func(*http.Request)) int {
+		t.Helper()
+		rr := httptest.NewRecorder()
+		r := httptest.NewRequest("GET", "/api/v1/speedtest/stream", nil)
+		r.Host = "console.example"
+		r.RemoteAddr = "127.0.0.1:4321"
+		if mutate != nil {
+			mutate(r)
+		}
+		service.ServeHTTP(rr, r)
+		return rr.Code
+	}
+	withCookie := func(r *http.Request) {
+		r.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "session-value"})
+	}
+	// Chrome 158-style same-origin EventSource: no Sec-Fetch-* metadata and
+	// no Origin header, but the session cookie and the EventSource-mandated
+	// Accept header are present.
+	if got := stream(t, func(r *http.Request) {
+		r.Header.Set("Accept", "text/event-stream")
+		withCookie(r)
+	}); got != 204 {
+		t.Errorf("cookie SSE without fetch metadata = %d, want 204", got)
+	}
+	// Without the session cookie the request is not trusted; auth would 401.
+	if got := stream(t, func(r *http.Request) {
+		r.Header.Set("Accept", "text/event-stream")
+	}); got != 403 {
+		t.Errorf("cookieless SSE = %d, want 403", got)
+	}
+	// Top-level navigation and subresource shapes must not pass even with a
+	// cookie: only the EventSource Accept value is trusted.
+	for _, accept := range []string{"text/html,application/xhtml+xml", "image/avif,image/webp,*/*", "*/*"} {
+		if got := stream(t, func(r *http.Request) {
+			r.Header.Set("Accept", accept)
+			withCookie(r)
+		}); got != 403 {
+			t.Errorf("Accept %q = %d, want 403", accept, got)
+		}
+	}
+	// A cross-origin Origin still blocks regardless of cookie and Accept.
+	if got := stream(t, func(r *http.Request) {
+		r.Header.Set("Origin", "http://evil.example")
+		r.Header.Set("Accept", "text/event-stream")
+		withCookie(r)
+	}); got != 403 {
+		t.Errorf("cross-origin SSE = %d, want 403", got)
+	}
+	// The legacy Sec-Fetch-Site path keeps working without a cookie.
+	if got := stream(t, func(r *http.Request) {
+		r.Header.Set("Sec-Fetch-Site", "same-origin")
+		r.Header.Set("Accept", "text/event-stream")
+	}); got != 204 {
+		t.Errorf("legacy sec-fetch SSE = %d, want 204", got)
+	}
+	// Proxy stream shares the same trigger surface and the same rule.
+	rr := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/api/v1/proxy-speedtest/stream", nil)
+	r.Host = "console.example"
+	r.RemoteAddr = "127.0.0.1:4321"
+	r.Header.Set("Accept", "text/event-stream")
+	withCookie(r)
+	service.ServeHTTP(rr, r)
+	if rr.Code != 204 {
+		t.Errorf("proxy cookie SSE = %d, want 204", rr.Code)
 	}
 }
 

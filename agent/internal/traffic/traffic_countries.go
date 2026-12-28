@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/netip"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -95,10 +96,25 @@ const (
 // misses. Once the lookup budget runs out, bytes remain unlocated this tick.
 type countryResolver struct {
 	lookup func(netip.Addr) string
+	source string
 	keys   [countryCacheSize]netip.Addr
 	cache  map[netip.Addr]string
 	next   int
 	budget int
+}
+
+// dbSource identifies the GeoIP database product from its MaxMind metadata so
+// the UI can render the attribution its license requires. Only databases we
+// ship or document get a named source; anything else stays generic.
+func dbSource(m mmdb.Metadata) string {
+	t := strings.ToUpper(m.DatabaseType)
+	switch {
+	case strings.Contains(t, "DBIP") || strings.Contains(t, "DB-IP"):
+		return "db-ip"
+	case strings.Contains(t, "GEOLITE2") || strings.Contains(t, "GEOIP2") || strings.Contains(t, "GEOIP"):
+		return "maxmind"
+	}
+	return ""
 }
 
 func (r *countryResolver) resolve(ip netip.Addr) string {
@@ -171,6 +187,14 @@ func extractFlagCountry(label string) string {
 func inferDomainCountry(host, rule string, r *countryResolver) string {
 	if ip, err := netip.ParseAddr(strings.Trim(host, "[]")); err == nil {
 		if c := r.lookupISO(ip); c != "" {
+			return c
+		}
+	} else if pfx, err := netip.ParsePrefix(strings.Trim(host, "[]")); err == nil {
+		// The SQLite flow store groups direct destinations into /24 (IPv4)
+		// or /48 (IPv6) prefixes. Attribute such a bucket by its network
+		// address in the local GeoIP database — a factual lookup, not a
+		// guess, and consistent with per-IP attribution for live buckets.
+		if c := r.lookupISO(pfx.Addr()); c != "" {
 			return c
 		}
 	}
@@ -377,25 +401,44 @@ func readCountryDB(path string) *countryResolver {
 			return iso
 		}
 		return ""
-	}}
+	}, source: dbSource(db.Metadata)}
 }
 
 // Loading and retrying happen outside the telemetry, query and archive locks.
 // A missing or malformed file must never stop normal traffic collection.
+// countryDBPaths lists GeoIP country database candidates in priority order: the
+// proxy core's runtime DB first, then a database deployed alongside the agent's
+// data directory (used when no proxy core is present). The first valid file wins.
+func (tc *Collector) countryDBPaths() []string {
+	paths := []string{localCountries}
+	if tc.dataDir != "" {
+		paths = append(paths, filepath.Join(tc.dataDir, "Country.mmdb"))
+	}
+	return paths
+}
+
 func (tc *Collector) WatchCountryDB(ctx context.Context) {
+	var lastPath string
 	var last os.FileInfo
 	for {
 		wait := 5 * time.Minute
-		if st, err := os.Stat(localCountries); err == nil {
-			if last == nil || !os.SameFile(st, last) || !st.ModTime().Equal(last.ModTime()) || st.Size() != last.Size() {
-				if resolver := readCountryDB(localCountries); resolver != nil {
-					tc.countries.Store(resolver)
-					last = st
-				}
+		for _, path := range tc.countryDBPaths() {
+			st, err := os.Stat(path)
+			if err != nil {
+				continue
 			}
-			if last != nil {
-				wait = time.Hour
+			if lastPath == path && last != nil && os.SameFile(st, last) && st.ModTime().Equal(last.ModTime()) && st.Size() == last.Size() {
+				break // current resolver already points at this unchanged file
 			}
+			if resolver := readCountryDB(path); resolver != nil {
+				tc.countries.Store(resolver)
+				lastPath, last = path, st
+				break // first valid database wins
+			}
+			// invalid or corrupt: fall through to the next candidate
+		}
+		if last != nil {
+			wait = time.Hour
 		}
 		select {
 		case <-ctx.Done():

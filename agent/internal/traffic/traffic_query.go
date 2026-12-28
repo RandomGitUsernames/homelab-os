@@ -180,6 +180,10 @@ func (tc *Collector) Query(ctx context.Context,
 	}
 
 	resolver := tc.countries.Load()
+	geoSourceName := ""
+	if resolver != nil {
+		geoSourceName = resolver.source
+	}
 	if !deviceRequested && proxyFilter == "" {
 		backfillRegionStats(
 			&acc.regions,
@@ -233,6 +237,7 @@ func (tc *Collector) Query(ctx context.Context,
 		"dataUntil":      dataUntil,
 		"bucketCount":    acc.matchedBuckets,
 		"countries":      acc.regions,
+		"geoSource":      geoSourceName,
 		"countryRates":   snap.countryRatesCopy,
 		"countryRatesAt": snap.countryRatesAtMs,
 		"summary": map[string]any{

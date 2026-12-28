@@ -1,6 +1,7 @@
 package traffic
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -62,6 +63,64 @@ func TestCountryBudgetAndSpecialAddresses(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "corrupt")
 	if err := os.WriteFile(path, []byte("invalid"), 0600); err != nil || readCountryDB(path) != nil {
 		t.Fatal("invalid database")
+	}
+}
+
+func TestInferDomainCountryPrefixBuckets(t *testing.T) {
+	r := &countryResolver{lookup: func(ip netip.Addr) string {
+		switch ip.String() {
+		case "98.89.250.0":
+			return "US"
+		case "2606:4700::":
+			return "US"
+		}
+		return ""
+	}}
+	// The SQLite flow store persists /24 (IPv4) and /48 (IPv6) prefixes;
+	// they attribute through the network address like live IP buckets.
+	if got := inferDomainCountry("98.89.250.0/24", "GatewayDirect (kernel direct)", r); got != "US" {
+		t.Fatalf("ipv4 prefix: %q", got)
+	}
+	if got := inferDomainCountry("2606:4700::/48", "GatewayDirect (kernel direct)", r); got != "US" {
+		t.Fatalf("ipv6 prefix: %q", got)
+	}
+	// Non-address, non-prefix hosts keep the factual rule-based attribution.
+	if got := inferDomainCountry("example.cn", "", r); got != "CN" {
+		t.Fatalf("domain rule: %q", got)
+	}
+	// CGNAT/special ranges stay unattributed even as prefixes, even when
+	// the database would answer for them.
+	rSpecial := &countryResolver{lookup: func(ip netip.Addr) string { return "US" }}
+	if got := inferDomainCountry("100.64.1.0/24", "GatewayDirect (kernel direct)", rSpecial); got != "" {
+		t.Fatalf("cgnat prefix: %q", got)
+	}
+	// Garbage hosts without any rule metadata remain unlocated.
+	if got := inferDomainCountry("not-an-address", "", r); got != "" {
+		t.Fatalf("garbage host: %q", got)
+	}
+}
+
+func TestCountryDBPathsPreferProxyCoreThenDataDir(t *testing.T) {
+	tc := &Collector{dataDir: "/srv/hl"}
+	paths := tc.countryDBPaths()
+	if len(paths) != 2 || paths[0] != localCountries || paths[1] != filepath.Join("/srv/hl", "Country.mmdb") {
+		t.Fatalf("unexpected candidate order: %v", paths)
+	}
+	if got := (&Collector{}).countryDBPaths(); len(got) != 1 || got[0] != localCountries {
+		t.Fatalf("empty dataDir must not add a relative candidate: %v", got)
+	}
+	// A corrupt database in the data directory must never be stored as the
+	// resolver; the watcher keeps running and stays silent about it.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "Country.mmdb"), []byte("invalid"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	tc2 := &Collector{dataDir: dir}
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel() // first pass runs once, then the select returns immediately
+	tc2.WatchCountryDB(ctx)
+	if tc2.countries.Load() != nil {
+		t.Fatal("corrupt database must not produce a resolver")
 	}
 }
 

@@ -220,6 +220,7 @@ export interface LiveCountryRate {
 
 export interface LiveTrafficAnalyticsResponse {
   countries?: Record<string, { direct: number; proxy: number; down?: number; up?: number; conns: number }> | null;
+  geoSource?: string;
   countryRates?: Record<string, LiveCountryRate> | null;
   countryRatesAt?: number;
   appInsights?: LiveAppInsightsPayload | null;

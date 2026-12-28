@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
@@ -32,23 +33,38 @@ func atomicWriteFile(path string, data []byte, perm os.FileMode) error {
 
 func loadSpeedHistoryStrict(a *Agent) ([]SpeedHistoryItem, error) {
 	b, err := os.ReadFile(speedHistoryFilePath(a.life.cfg.DataDir))
-	if err != nil {
-		if os.IsNotExist(err) {
-			return []SpeedHistoryItem{}, nil
-		}
+	if err != nil && !os.IsNotExist(err) {
 		return nil, err
 	}
-	if len(bytes.TrimSpace(b)) == 0 {
-		return []SpeedHistoryItem{}, nil
+	if err == nil && len(bytes.TrimSpace(b)) > 0 {
+		var list []SpeedHistoryItem
+		if err := json.Unmarshal(b, &list); err != nil {
+			return nil, fmt.Errorf("corrupted speed-history.json: %w", err)
+		}
+		if list == nil {
+			list = []SpeedHistoryItem{}
+		}
+		return list, nil
 	}
-	var list []SpeedHistoryItem
-	if err := json.Unmarshal(b, &list); err != nil {
-		return nil, fmt.Errorf("corrupted speed-history.json: %w", err)
+	// The speedtests table is the durable store (it replaces speed-history
+	// .json). Recover newest-first from it when the JSON is absent or empty
+	// so a migrated or cleaned data dir never shows an empty history.
+	if a.sub.db != nil {
+		rows, rerr := a.sub.db.ListSpeedtestRows(context.Background())
+		if rerr != nil {
+			return nil, rerr
+		}
+		list := make([]SpeedHistoryItem, 0, len(rows))
+		for _, row := range rows {
+			var item SpeedHistoryItem
+			if row.PayloadJSON == "" || json.Unmarshal([]byte(row.PayloadJSON), &item) != nil {
+				continue
+			}
+			list = append(list, item)
+		}
+		return list, nil
 	}
-	if list == nil {
-		list = []SpeedHistoryItem{}
-	}
-	return list, nil
+	return []SpeedHistoryItem{}, nil
 }
 
 func saveSpeedHistory(a *Agent, list []SpeedHistoryItem) ([]SpeedHistoryItem, error) {

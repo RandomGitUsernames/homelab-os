@@ -57,7 +57,7 @@ export const TrafficRegions = memo(function TrafficRegions({
   activeCode,
   onSelectCode,
 }: {
-  data: Pick<LiveTrafficAnalyticsResponse, "summary" | "countries" | "countryRates" | "countryRatesAt" | "window">;
+  data: Pick<LiveTrafficAnalyticsResponse, "summary" | "countries" | "countryRates" | "countryRatesAt" | "window" | "geoSource">;
   headerAction?: ReactNode;
   subHeader?: ReactNode;
   hideWindowBadge?: boolean;
@@ -292,6 +292,13 @@ export const TrafficRegions = memo(function TrafficRegions({
           </div>
         )}
       </div>
+
+      {data.geoSource === "db-ip" && rows.length > 0 && (
+        <p className="mt-2 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
+          <a href="https://db-ip.com" target="_blank" rel="noreferrer" className="hover:underline">DB-IP</a>{" "}
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noreferrer" className="hover:underline">(CC-BY 4.0)</a>
+        </p>
+      )}
 
       {(lastPage > 0 || canExpand) && (
         <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pt-2 u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)] ui-hairline-t">

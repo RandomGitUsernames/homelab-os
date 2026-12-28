@@ -83,6 +83,13 @@ func isSameOrigin(rawOrigin string, r *http.Request) bool {
 	return strings.EqualFold(u.Host, r.Host)
 }
 
+// hasSessionCookie reports whether the request carries a non-empty session
+// cookie. Presence only: auth.Manager validates the value downstream.
+func hasSessionCookie(r *http.Request) bool {
+	ck, err := r.Cookie(auth.SessionCookieName)
+	return err == nil && strings.TrimSpace(ck.Value) != ""
+}
+
 func isSpeedHostAllowed(method, p string) bool {
 	if p == "/mcp" {
 		return false
@@ -244,7 +251,17 @@ func securityMiddleware(next http.Handler) http.Handler {
 			_, hasBearerAuth := auth.ExtractBearerToken(r)
 			nonBrowserBearer := origin == "" && secFetch == "" && hasBearerAuth
 			sameOriginSSE := origin == "" && r.Method == http.MethodGet && secFetch == "same-origin"
-			if !nonBrowserBearer && !sameOriginSSE && !isSameOrigin(origin, r) {
+			// Browsers that no longer attach Sec-Fetch-* metadata still send the
+			// session cookie and the EventSource-mandated Accept header on
+			// same-origin SSE stream triggers. A cross-site page cannot forge
+			// this combination: subresource requests never carry the
+			// SameSite=Lax session cookie and send other Accept values, while
+			// cross-origin EventSource and fetch requests always send an Origin
+			// header that isSameOrigin rejects.
+			cookieSSE := origin == "" && secFetch == "" && r.Method == http.MethodGet &&
+				strings.Contains(r.Header.Get("Accept"), "text/event-stream") &&
+				hasSessionCookie(r)
+			if !nonBrowserBearer && !sameOriginSSE && !cookieSSE && !isSameOrigin(origin, r) {
 				writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "cross-origin request blocked")
 				return
 			}

@@ -263,6 +263,7 @@ type Collector struct {
 	BadDays    map[string]bool
 	SegDir     string
 	legacyPath string
+	dataDir    string
 
 	Mu                    sync.RWMutex
 	archiveMu             sync.Mutex
@@ -320,6 +321,7 @@ func NewCollectorWithMode(dataDir string, sqliteOnly bool) *Collector {
 		EvictedHot: make(map[int64]bool),
 		SegDir:     filepath.Join(dataDir, "traffic"),
 		legacyPath: filepath.Join(dataDir, "traffic-stats.json"),
+		dataDir:    dataDir,
 		Sealed:     make(map[int64]*TrafficMinuteBucket, 1440),
 		Hourly:     make(map[int64]*HourlyTrafficRollup, 96),
 		Rates:      make([]TrafficRatePoint, 0, 96),

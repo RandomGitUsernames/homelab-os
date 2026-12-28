@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"net/netip"
 	"strings"
 	"time"
@@ -265,6 +266,31 @@ func (s *Store) UpsertSpeedtestsBatch(ctx context.Context, items []SpeedtestRow)
 		}
 		return nil
 	})
+}
+
+// ListSpeedtestRows returns persisted speedtest rows newest-first, capped at
+// the in-memory history limit. The speedtests table replaces speed-history
+// .json, so a data dir whose JSON was migrated away or cleaned still shows
+// its history.
+func (s *Store) ListSpeedtestRows(ctx context.Context) ([]SpeedtestRow, error) {
+	if s == nil || s.config == nil || s.config.readDB == nil {
+		return nil, nil
+	}
+	rows, err := s.config.readDB.QueryContext(ctx, `SELECT id, ts_ms, mode, target, down_mbps, up_mbps, ping_ms, jitter_ms, payload_json
+		FROM speedtests ORDER BY ts_ms DESC LIMIT 200`)
+	if err != nil {
+		return nil, fmt.Errorf("load speedtests: %w", err)
+	}
+	defer rows.Close()
+	out := make([]SpeedtestRow, 0, 32)
+	for rows.Next() {
+		var r SpeedtestRow
+		if err := rows.Scan(&r.ID, &r.TsMs, &r.Mode, &r.Target, &r.DownMbps, &r.UpMbps, &r.PingMs, &r.JitterMs, &r.PayloadJSON); err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
 }
 
 // ==================== 12. Settings & TTL KV (homelab-config.db) ====================
