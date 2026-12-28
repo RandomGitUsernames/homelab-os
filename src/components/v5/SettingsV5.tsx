@@ -158,7 +158,9 @@ export function SettingsV5({ section, onSelectSection, onCloseSection, snap: sna
             onClick={() => void handleWanReconnect()}
             className={`u5-btn ${armedKey === "wan" ? "u5-btn-danger" : "u5-btn-secondary"}`}
           >
-            {armedKey === "wan" ? tr("确认 PPPoE 重拨") : tr("PPPoE 重拨")}
+            {armedKey === "wan"
+              ? snap.router.wanProto?.toLowerCase() === "pppoe" ? tr("确认 PPPoE 重拨") : tr("确认重新连接 WAN")
+              : snap.router.wanProto?.toLowerCase() === "pppoe" ? tr("PPPoE 重拨") : tr("重新连接 WAN")}
           </button>
           <button
             type="button"

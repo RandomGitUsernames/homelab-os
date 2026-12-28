@@ -592,6 +592,10 @@ export const EN: Record<string, string> = {
   "丢弃 {0} 条": "{0} dropped",
   // components/gateway/WanEventsPanel.tsx
   "PPPoE 重拨": "PPPoE reconnect",
+  "重新连接 WAN": "Reconnect WAN",
+  "确认重新连接 WAN": "Confirm WAN reconnect",
+  "本主机没有运行中的 dnsmasq": "No dnsmasq is running on this host",
+  "已保存但未下发：尚无设备标记为 IoT": "Saved but not deployed: no device is tagged IoT yet",
   "公网 IPv4 变化": "Public IPv4 changed",
   "IPv6 前缀变化": "IPv6 prefix changed",
   "连续探测失败": "Repeated probe failures",
@@ -2166,7 +2170,6 @@ export const EN: Record<string, string> = {
   "端口转发与 UPnP": "Port forwarding & UPnP",
   "前往端口转发": "Go to port forwarding",
   "外网宽带": "Broadband",
-  "确认重拨": "Confirm reconnect",
   "运营商线路": "Carrier line",
   "公网 IPv4": "Public IPv4",
   "当前拨号状态": "Connection status",

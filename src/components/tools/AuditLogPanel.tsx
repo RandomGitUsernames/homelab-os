@@ -145,7 +145,9 @@ export function AuditLogPanel({ devices }: { devices?: ReadonlyArray<AuditDevice
       getJSON<AuditPage>(auditQueryURL({ hours: Number(hours), category, levels, before }), ctrl.signal)
         .then((res) => {
           setPage(res);
-          setEvents((prev) => (before ? [...prev, ...res.events] : res.events));
+          // An empty store marshals as null on the wire; never iterate it.
+          const fresh = Array.isArray(res.events) ? res.events : [];
+          setEvents((prev) => (before ? [...prev, ...fresh] : fresh));
         })
         .catch((e) => {
           if (!ctrl.signal.aborted) setError(errorText(e));

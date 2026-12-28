@@ -25,6 +25,7 @@ import { DnsObservePanel } from "../../components/observe/DnsObservePanel";
 import { errorText, getJSON, postJSON } from "../../components/tools/toolsApi";
 import { CapsuleSeg, OutlineSeg } from "../../components/v5/UniFiPrimitives";
 import { PRODUCT } from "../../lib/version";
+import { isRfc1918 } from "../../engine/normalize/baseSnapshot.ts";
 import { AiAccessPanel } from "../../components/settings/AiAccessPanel";
 import { fmtKernel, type OtaStatus, type SettingKey } from "./SettingsNavConfig";
 
@@ -172,6 +173,11 @@ function FirewallZoneSection({
                     </div>
                   </div>
                   <span
+                    title={
+                      tone === "warn" && zoneStateData.iotCount === 0
+                        ? tr("已保存但未下发：尚无设备标记为 IoT")
+                        : undefined
+                    }
                     className={`u5-badge shrink-0 rounded-[var(--u5-r-xs)] px-2 py-0.5 text-[length:var(--u5-fs-xs)] font-medium ${zoneStatusBadgeClass(tone)}`}
                   >
                     {zoneState(r)}
@@ -282,6 +288,9 @@ export function SettingsSectionBody({
   }
 
   if (active === "wan") {
+    const wanProto = snap.router.wanProto?.toLowerCase();
+    const wanPppoe = wanProto === "pppoe";
+    const wanModemSide = wanProto === "dhcp" && isRfc1918(snap.router.wanIp);
     return (
       <>
         <section className="u5-m-card flex flex-col gap-4 p-4 lg:!rounded-none lg:!border-0 lg:!bg-transparent lg:p-0 lg:!shadow-none">
@@ -294,7 +303,11 @@ export function SettingsSectionBody({
               className={`u5-btn ${armedKey === "wan" ? "u5-btn-danger" : "u5-btn-secondary"}`}
             >
               <RefreshCw size={13} className={busyKey === "wan" ? "animate-spin" : ""} />
-              <span>{armedKey === "wan" ? tr("确认重拨") : tr("PPPoE 重拨")}</span>
+              <span>
+                {armedKey === "wan"
+                  ? wanPppoe ? tr("确认 PPPoE 重拨") : tr("确认重新连接 WAN")
+                  : wanPppoe ? tr("PPPoE 重拨") : tr("重新连接 WAN")}
+              </span>
             </button>
           </div>
           <div className="grid grid-cols-1 gap-x-8 gap-y-2.5 py-1 text-[length:var(--u5-fs-sm)] sm:grid-cols-2">
@@ -302,9 +315,15 @@ export function SettingsSectionBody({
               <span className="text-[var(--u5-ink-3)]">{tr("运营商线路")}</span>
               <span className="font-medium text-[var(--u5-ink)]">{snap.router.ispDisplay || snap.router.ispName}</span>
             </div>
+            {wanModemSide && (
+              <div className="flex justify-between">
+                <span className="text-[var(--u5-ink-3)]">WAN (modem side)</span>
+                <span className="u5-mono font-medium text-[var(--u5-ink)]">{snap.router.wanIp || "—"}</span>
+              </div>
+            )}
             <div className="flex justify-between">
               <span className="text-[var(--u5-ink-3)]">{tr("公网 IPv4")}</span>
-              <span className="u5-mono font-medium text-[var(--u5-ink)]">{snap.router.wanIp || "—"}</span>
+              <span className="u5-mono font-medium text-[var(--u5-ink)]">{snap.router.publicIp || "—"}</span>
             </div>
             <div className="flex flex-col justify-between gap-1 [overflow-wrap:anywhere] md:flex-row">
               <span className="text-[var(--u5-ink-3)]">{tr("IPv6 前缀")}</span>

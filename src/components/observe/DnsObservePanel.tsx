@@ -86,14 +86,23 @@ function QueryStream({ snap, live }: { snap: NetworkSnapshot; live: boolean }) {
   }, []);
   // The request itself renews the capture lease; nothing is collected once this unmounts.
   const { data, ref } = useObserved(load, 2000, live);
-  const logDown = data?.log.missing || Boolean(data?.log.error);
+  const logMissing = Boolean(data?.log.missing);
+  const logErr = Boolean(data?.log.error);
+  const logDown = logMissing || logErr;
 
   return (
     <div ref={ref}>
       <SummaryStrip embedded items={dnsStatItems(data)} />
       {(logDown || (data?.dropped ?? 0) > 0) && (
-        <p role="status" className="px-4 pt-2 text-[length:var(--u5-fs-sm)] text-[var(--u5-warn)]">
-          {logDown ? tr("dnsmasq 查询日志不可读") : tr("查询过快，已略过 {0} 条", data?.dropped)}
+        <p
+          role="status"
+          className={`px-4 pt-2 text-[length:var(--u5-fs-sm)] ${logErr ? "text-[var(--u5-warn)]" : "text-[var(--u5-ink-3)]"}`}
+        >
+          {logErr
+            ? tr("dnsmasq 查询日志不可读")
+            : logMissing
+              ? tr("本主机没有运行中的 dnsmasq")
+              : tr("查询过快，已略过 {0} 条", data?.dropped)}
         </p>
       )}
       <ul className="observe-dns-list">

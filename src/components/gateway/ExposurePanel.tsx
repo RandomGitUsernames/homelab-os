@@ -9,10 +9,12 @@ interface Exposure {
 }
 
 // Stock firewall allowances (ping, DHCP client, IPsec passthrough) are not what
-// "exposed" means to a reader. They stay available behind one line.
+// "exposed" means to a reader. They stay available behind one line, including
+// when the kernel comparison disagrees: a config/kernel drift on a DHCP client
+// port is not an open door, and the row still shows the drift inside the group.
 const SYSTEM_UDP = new Set(["68", "546", "500", "4500"]);
 const isSystem = (r: Exposure) => r.kind !== "dnat" && r.source === "static" &&
-  (!/^(tcp|udp|any)$/.test(r.protocol) || (r.protocol === "udp" && SYSTEM_UDP.has(r.externalPort ?? "") && r.consistency !== "mismatch"));
+  (!/^(tcp|udp|any)$/.test(r.protocol) || (r.protocol === "udp" && SYSTEM_UDP.has(r.externalPort ?? "")));
 
 function Row({ r }: { r: Exposure }) {
   const target = r.target || (r.kind === "input" ? tr("网关") : r.kind === "forward" ? tr("内网") : tr("未知"));

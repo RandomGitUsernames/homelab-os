@@ -149,11 +149,10 @@ func runGatewayScript(ctx context.Context, site *config.SiteConfig, script strin
 	args := append(gatewaySSHArgs(site, sec), "sh", "-s")
 	cmd := sysx.Command(ctx, "/usr/bin/ssh", args...)
 	cmd.Stdin = strings.NewReader(script)
-	return cmd.Output()
-}
-
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+	// foldSSHStderr keeps a tool's own diagnosis distinguishable from a
+	// transport failure.
+	out, err := cmd.Output()
+	return out, foldSSHStderr(err)
 }
 
 // runGatewayTool executes one whitelisted probe command (uci/ip/ubus/...) on the
@@ -172,24 +171,6 @@ func runGatewayTool(ctx context.Context, name string, args []string, timeout tim
 	cctx, cancel := context.WithTimeout(ctx, timeout+2*time.Second)
 	defer cancel()
 	return runGatewayScript(cctx, site, strings.Join(quoted, " ")+"\n", timeout)
-}
-
-// runGatewayDockerOut runs `docker <args>` on the gateway and returns combined
-// output; non-zero exit is an error.
-func runGatewayDockerOut(ctx context.Context, args ...string) (string, error) {
-	site := activeSite()
-	if site == nil || !site.RemoteGatewayEnabled() {
-		return "", fmt.Errorf("remote gateway not configured")
-	}
-	parts := append([]string{"docker"}, args...)
-	quoted := make([]string, len(parts))
-	for i, p := range parts {
-		quoted[i] = shellQuote(p)
-	}
-	cctx, cancel := context.WithTimeout(ctx, 25*time.Second)
-	defer cancel()
-	out, err := runGatewayScript(cctx, site, strings.Join(quoted, " ")+"\n", 25*time.Second)
-	return string(out), err
 }
 
 // ---------------------------------------------------------------- scripts

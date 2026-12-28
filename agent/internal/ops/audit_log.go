@@ -374,7 +374,9 @@ func (l *AuditLog) Query(q AuditQuery) AuditPage {
 		hits = hits[:q.Limit]
 		page.Next = hits[q.Limit-1].ID
 	}
-	page.Events = hits
+	if hits != nil {
+		page.Events = hits
+	}
 	if !page.Complete {
 		page.Counts = nil
 	}

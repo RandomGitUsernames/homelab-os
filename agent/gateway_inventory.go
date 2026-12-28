@@ -105,6 +105,12 @@ func (g gatewayBridge) inventoryCommand(ctx context.Context, name string, args .
 func (g gatewayBridge) inventoryUCI(ctx context.Context, pkg string) ([]inventorySection, error) {
 	data, err := g.inventoryCommand(ctx, "uci", "-X", "show", pkg)
 	if err != nil {
+		// A package with no configuration at all makes uci exit with
+		// "Entry not found". That is a known empty configuration, not a
+		// failed read: callers must be able to tell the two apart.
+		if strings.Contains(string(data), "Entry not found") || strings.Contains(err.Error(), "Entry not found") {
+			return nil, nil
+		}
 		return nil, err
 	}
 	secs, ok := inventoryConfig(data, pkg)
