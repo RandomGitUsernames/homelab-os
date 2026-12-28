@@ -1,5 +1,6 @@
 import { tr } from "../../i18n/index.ts";
 import type { StorageDrive } from "../../types/network";
+import { driveSlotLabel } from "../../engine/normalize/baseSnapshot.ts";
 import { fmtBytes, fmtDiskRate, fmtGb, isValidNum } from "../../lib/format";
 export { fmtDiskRate };
 import { IconFolderOpen as FolderOpen } from "../../components/v5/KubaiIcons";
@@ -297,7 +298,7 @@ export function MobileDriveSelector({
 
             <div className="min-w-0">
               <div className={`truncate text-[length:var(--u5-fs-base)] font-semibold leading-tight ${isSelected ? "text-[var(--u5-blue)]" : "text-[var(--u5-ink)]"}`}>
-                {isNvme ? "NVMe M.2" : 'SATA 2.5"'}
+                {driveSlotLabel(d)}
               </div>
               <div className="u5-mono mt-0.5 truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]" title={d.model || d.mountPoint || d.interface}>
                 {shortModel}
@@ -360,7 +361,9 @@ export function DesktopDriveBayGrid({
         const rootKey = getDriveRootKey(d);
         const isActiveUsage = usageRoot === rootKey;
         const isNvme = d.interface.toLowerCase().includes("nvme") || idx === 0;
-        const slotLabel = isNvme ? tr("槽位 {0} / NVMe M.2", idx + 1) : tr("槽位 {0} / SATA 2.5\"", idx + 1);
+        const slotLabel = d.mediaType === "flash"
+          ? tr("槽位 {0} / SPI NAND flash (ubifs)", idx + 1)
+          : isNvme ? tr("槽位 {0} / NVMe M.2", idx + 1) : tr("槽位 {0} / SATA 2.5\"", idx + 1);
         return (
           <div
             key={d.id}
@@ -514,7 +517,7 @@ export function DesktopDriveSlimSwitcher({
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <span className={`truncate text-[length:var(--u5-fs-base)] font-semibold ${isSelected ? "text-[var(--u5-blue)]" : "text-[var(--u5-ink)]"}`}>
-                    {isNvme ? tr("槽位 1 / NVMe M.2") : tr("槽位 2 / SATA 2.5\"")}
+                    {d.mediaType === "flash" ? "SPI NAND flash (ubifs)" : isNvme ? tr("槽位 1 / NVMe M.2") : tr("槽位 2 / SATA 2.5\"")}
                   </span>
                   <DriveActivityLeds readMBs={d.readMBs} writeMBs={d.writeMBs} sleeping={isStandby} />
                   <span

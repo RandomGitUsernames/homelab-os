@@ -176,7 +176,7 @@ export interface LiveTelemetryPayload {
     osVersion: string;
     kernelVersion?: string;
     cpuPct?: number;
-    cpuCores?: [number, number, number, number];
+    cpuCores?: number[];
     memUsedGb?: number;
     memTotalGb?: number;
     uptimeSec?: number;
@@ -195,10 +195,19 @@ export interface LiveTelemetryPayload {
     wanLatencyMs?: number;
     wanHopMs?: number;
     conntrackCount?: number;
+    /** Carrier public address; "" until the gateway learns one. */
+    publicIp?: string;
+    publicIpAt?: number;
+    /** WAN acquisition protocol, e.g. "dhcp". */
+    wanProto?: string;
+    /** Named thermal sensors (ARM thermal zones + hwmon) beyond the primary CPU temp. */
+    temps?: Array<{ name: string; tempC: number }>;
   };
   ports: Array<{
     id: string;
     role?: string;
+    /** Split-gateway mode: which router owns this port. */
+    host?: "gateway" | "appHost";
     status: "up-2.5g" | "up-1g" | "down";
     speedMbps: number;
     duplex: string;
@@ -224,6 +233,8 @@ export interface LiveTelemetryPayload {
     readMBs?: number;
     writeMBs?: number;
     state?: string;
+    mediaType?: "nvme" | "sata" | "flash" | "unknown";
+    smartSupported?: boolean;
   }>;
   clients: Array<{
     mac: string;
@@ -274,6 +285,8 @@ export interface LiveTelemetryPayload {
     proxyRatePending?: boolean;
     memorySource?: string;
     selections?: Record<string, string>;
+    /** False when the proxy core is not installed anywhere in the topology. */
+    deployed?: boolean;
     online: boolean;
     version?: string;
     mode?: string;
@@ -363,6 +376,17 @@ export function canCloseFlow(flow: Pick<LiveFlow, "id" | "source" | "controllabl
   );
 }
 
+/** True for RFC 1918 private addresses (10/8, 172.16/12, 192.168/16). */
+export function isRfc1918(ip?: string): boolean {
+  return typeof ip === "string" && /^(10\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(ip);
+}
+
+/** Physical slot label from the reported media type; falls back to the interface string. */
+export function driveSlotLabel(d: Pick<StorageDrive, "interface" | "mediaType">): string {
+  if (d.mediaType === "flash") return "SPI NAND flash (ubifs)";
+  return d.interface.toLowerCase().includes("nvme") ? "NVMe M.2" : 'SATA 2.5"';
+}
+
 export function inferGatewayIp(reported?: string, subnet?: string): string | undefined {
   if (typeof reported === "string" && reported.trim()) return reported.trim();
   if (typeof window !== "undefined" && typeof window.location?.hostname === "string") {
@@ -380,13 +404,15 @@ export function defaultPortMeta(
   id: string,
   peerName?: string,
   wanOnline?: boolean,
-  isWan?: boolean
+  isWan?: boolean,
+  wanProto?: string
 ): Pick<EthernetPort, "role" | "label" | "connectedTo" | "zone" | "vlanLabel" | "cableNote"> {
   if (isWan || id.toLowerCase() === "eth0") {
+    const proto = typeof wanProto === "string" && wanProto.trim() ? wanProto.trim().toUpperCase() : "";
     return {
       role: "WAN1",
       label: id.toLowerCase() === "wan" ? "WAN" : `${id.toUpperCase()} / WAN`,
-      connectedTo: wanOnline ? tr("上联 WAN (PPPoE)") : undefined,
+      connectedTo: wanOnline ? (proto ? tr("上联 WAN ({0})", proto) : tr("上联 WAN")) : undefined,
       zone: "external",
       vlanLabel: "WAN",
       cableNote: undefined,
@@ -451,8 +477,9 @@ export function createLiveBaseSnapshot(): NetworkSnapshot {
     wanOnline: false,
     scenario: "normal",
     router: {
-      model: "BKHD H31XF-N150",
-      cpuModel: "Intel N150 (4C / 4T)",
+      // Identity comes from telemetry (system.host / cpuCores); empty until reported.
+      model: "",
+      cpuModel: "",
       osVersion: "OpenWrt",
       kernelVersion: "",
       gatewayIp: inferGatewayIp(),
@@ -468,7 +495,7 @@ export function createLiveBaseSnapshot(): NetworkSnapshot {
       wan1UpMbps: undefined,
       wan1LatencyMs: undefined,
       wan2LatencyMs: undefined,
-      ispName: "WAN (PPPoE)",
+      ispName: "WAN",
       ispPeakMbps: 1000,
       publicState: tr("WAN 未拨号"),
     },
@@ -478,7 +505,7 @@ export function createLiveBaseSnapshot(): NetworkSnapshot {
       proxyRates: [],
       path: [],
       online: false,
-      version: tr("未启动 (Nikki 已停止)"),
+      version: "",
       mode: "direct",
       tunStack: "tproxy / fw4",
       memoryMb: undefined,
@@ -524,7 +551,7 @@ export function createLiveBaseSnapshot(): NetworkSnapshot {
     },
     tailscale: {
       online: false,
-      version: "--",
+      version: "",
       subnet: "",
       peersOnline: undefined,
       directPeers: undefined,

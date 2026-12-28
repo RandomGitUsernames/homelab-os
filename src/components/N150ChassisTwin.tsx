@@ -105,11 +105,13 @@ export function PortInspector({
   port: p,
   frames,
   clients,
+  wanProto,
 }: {
   id: string;
   port?: EthernetPort;
   frames: Frame[];
   clients: NetworkSnapshot["clients"];
+  wanProto?: string;
 }) {
   const [at, setAt] = useState<number>();
   const [drawer, setDrawer] = useState<"none" | "history" | "clients">("none");
@@ -128,7 +130,7 @@ export function PortInspector({
         <strong>{p?.label ?? id}</strong>
         {p && (
           <>
-            <span className="bk-wide">{p.role === "WAN1" ? tr("PPPoE 上联") : p.vlanLabel}</span>
+            <span className="bk-wide">{p.role === "WAN1" ? (wanProto ? tr("WAN ({0}) 上联", wanProto) : tr("WAN 上联")) : p.vlanLabel}</span>
             <span className="bk-wide" title={isUp(p) ? [p.speedMbps + " Mbps", p.duplex].filter(Boolean).join(" / ") : undefined}>{link}</span>
             <span className="bk-wide">CRC {p.crcErrors}</span>
           </>
@@ -163,7 +165,7 @@ export function PortInspector({
       </div>
       {p && (
         <div className="bk-compact bk-port-stats">
-          <span>{p.id === "ETH0" ? tr("PPPoE 上联") : p.vlanLabel}</span>
+          <span>{p.id === "ETH0" ? (wanProto ? tr("WAN ({0}) 上联", wanProto) : tr("WAN 上联")) : p.vlanLabel}</span>
           <span>{link}</span>
           <span>CRC {p.crcErrors}</span>
           {isUp(p) && <span className="bk-port-rates"><Rates port={p} />{p.ratesValid && <span>Mbps</span>}</span>}
@@ -349,6 +351,8 @@ export function N150ChassisTwin({ snap, feed }: { snap: NetworkSnapshot; feed: "
   const ports = status ? [] : snap.ports;
   const io = status ? undefined : router.hardwareIo;
   const fan = !status && router.fan?.available ? router.fan : undefined;
+  // The rotating chassis, exploded layers and front I/O only match the reference N150 board.
+  const isReferenceChassis = /BKHD|N150/i.test(router.model);
   const watts = !status && router.cpuPowerW != null ? `${router.cpuPowerW.toFixed(1)} W` : "—";
   useEffect(() => {
     if (status || !snap.ports.length) return;
@@ -400,30 +404,32 @@ export function N150ChassisTwin({ snap, feed }: { snap: NetworkSnapshot; feed: "
         <div className="bk-heading">
           <h3>
             <Cpu size={16} />
-            BKHD H31XF-N150
+            {router.model || tr("网关")}
           </h3>
-          <span className={status ? "" : "bk-wide"}>{status || "Intel i226-V"}</span>
-          {view === "rear" && !status && (
+          <span className={status ? "" : "bk-wide"}>{status || "—"}</span>
+          {isReferenceChassis && view === "rear" && !status && (
             <button type="button" className="bk-power" aria-label={tr("DC-12V 电源与 CPU 功耗")}
               aria-pressed={rear === "DC-12V"} onClick={() => setRear("DC-12V")}>
               <Zap size={12} />CPU {watts}
             </button>
           )}
-          {view !== "exploded" && (view !== "rear" || manual) && (
+          {isReferenceChassis && view !== "exploded" && (view !== "rear" || manual) && (
             <button type="button" className="bk-restore" aria-label={tr("视角回正")} title={tr("视角回正")}
               onClick={() => setCamera({view: "rear", manual: false})}>
               <RotateCcw size={14} />
             </button>
           )}
-          <button type="button" className="bk-interior"
-            title={view === "exploded" ? tr("返回整机") : tr("查看内部")}
-            aria-label={view === "exploded" ? tr("返回整机") : tr("查看内部")}
-            onClick={() => setCamera({view: view === "exploded" ? "rear" : "exploded", manual: false})}>
-            {view === "exploded" ? <Box size={14} /> : <Layers size={14} />}
-            <span>{view === "exploded" ? tr("整机") : tr("内部")}</span>
-          </button>
+          {isReferenceChassis && (
+            <button type="button" className="bk-interior"
+              title={view === "exploded" ? tr("返回整机") : tr("查看内部")}
+              aria-label={view === "exploded" ? tr("返回整机") : tr("查看内部")}
+              onClick={() => setCamera({view: view === "exploded" ? "rear" : "exploded", manual: false})}>
+              {view === "exploded" ? <Box size={14} /> : <Layers size={14} />}
+              <span>{view === "exploded" ? tr("整机") : tr("内部")}</span>
+            </button>
+          )}
         </div>
-        <div className={`bk-stage ${view === "exploded" ? "bk-stage-exploded" : ""}`}>
+        {isReferenceChassis && <div className={`bk-stage ${view === "exploded" ? "bk-stage-exploded" : ""}`}>
           {view === "exploded" ? (
             <>
               <button
@@ -460,8 +466,8 @@ export function N150ChassisTwin({ snap, feed }: { snap: NetworkSnapshot; feed: "
               select={pickSocket}
             />
           )}
-        </div>
-        {view === "rear" ? (
+        </div>}
+        {isReferenceChassis && (view === "rear" ? (
           <>
             <RearPorts ports={ports} active={rear} select={setRear} downstream={downstream} />
             {rear === "DC-12V" ? (
@@ -472,7 +478,7 @@ export function N150ChassisTwin({ snap, feed }: { snap: NetworkSnapshot; feed: "
                 </div>
               </div>
             ) : active || frames.length ? (
-              <PortInspector key={rear} id={rear} port={active} frames={frames} clients={clients} />
+              <PortInspector key={rear} id={rear} port={active} frames={frames} clients={clients} wanProto={router.wanProto} />
             ) : (
               <div className="bk-inspector">{status || tr("暂无端口数据")}</div>
             )}
@@ -524,6 +530,34 @@ export function N150ChassisTwin({ snap, feed }: { snap: NetworkSnapshot; feed: "
               status={status}
             />
           </>
+        ))}
+        {!isReferenceChassis && (
+          <div className="flex flex-col gap-1 p-3 text-[length:var(--u5-fs-sm)]">
+            {ports.map((p) => (
+              <div key={p.id} className="flex items-center justify-between gap-3">
+                <span className="u5-mono font-semibold uppercase">{p.id}</span>
+                <span className="text-[var(--u5-ink-2)]">{p.role}</span>
+                <span className="u5-mono">{p.status.startsWith("up") ? speed(p.speedMbps) : tr("未连接")}</span>
+              </div>
+            ))}
+            {router.temps && router.temps.length > 0 &&
+              router.temps.map((t) => (
+                <div key={t.name} className="flex items-center justify-between gap-3">
+                  <span className="truncate text-[var(--u5-ink-2)]">{t.name}</span>
+                  <span className="u5-mono font-medium text-[var(--u5-ink)]">{Math.round(t.tempC)}°C</span>
+                </div>
+              ))}
+            <div className="flex items-center justify-between gap-3">
+              <span className="text-[var(--u5-ink-2)]">{tr("散热")}</span>
+              <span className="u5-mono font-medium text-[var(--u5-ink)]">
+                {router.fan && router.fan.available === false
+                  ? tr("无风扇 (被动散热)")
+                  : fan && fan.rpm > 0
+                    ? `${fan.rpm} RPM`
+                    : "—"}
+              </span>
+            </div>
+          </div>
         )}
       </section>
       <FanControlCard fan={fan} status={status} />

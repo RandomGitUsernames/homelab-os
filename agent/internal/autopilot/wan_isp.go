@@ -201,6 +201,33 @@ func ResolveWanISP(
 	}
 
 	if gotISP == "" && gotOrg == "" && gotAS == "" {
+		// ipinfo.io fallback: some networks cannot resolve or reach the
+		// primary services while general HTTPS works. Org looks like
+		// "AS33363 Charter Communications LLC".
+		if req3, err3 := http.NewRequestWithContext(reqCtx, http.MethodGet, "https://ipinfo.io/"+url.PathEscape(wanIP)+"/json", nil); err3 == nil {
+			if resp3, err3 := secureClient.Do(req3); err3 == nil {
+				defer resp3.Body.Close()
+				if resp3.StatusCode == http.StatusOK {
+					var ii struct {
+						Org string `json:"org"`
+					}
+					if json.NewDecoder(io.LimitReader(resp3.Body, 64*1024)).Decode(&ii) == nil && strings.TrimSpace(ii.Org) != "" {
+						org := strings.TrimSpace(ii.Org)
+						if strings.HasPrefix(org, "AS") {
+							if idx := strings.IndexByte(org, ' '); idx > 2 {
+								gotAS = org[:idx]
+								gotOrg = strings.TrimSpace(org[idx+1:])
+							}
+						} else {
+							gotOrg = org
+						}
+					}
+				}
+			}
+		}
+	}
+
+	if gotISP == "" && gotOrg == "" && gotAS == "" {
 		return "", "", ""
 	}
 

@@ -14,7 +14,7 @@ type PingSamples map[string][][2]float64
 
 func (h *HealthHistory) RecordPing(id string, at time.Time, ms float64, state string) {
 	switch state {
-	case PingOK:
+	case PingOK, PingOKDirect:
 		if math.IsNaN(ms) || math.IsInf(ms, 0) || ms < 0 {
 			ms = -2
 		}

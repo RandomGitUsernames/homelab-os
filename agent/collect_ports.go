@@ -1,16 +1,19 @@
 package main
 
 import (
-	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 )
 
 type rawPortRead struct {
-	name     string
+	name string
+	// host distinguishes same-named interfaces across a split topology:
+	// "" single-host, "gateway" remote chassis, "appHost" local host.
+	host     string
 	role     string // "wan" for the configured uplink interface, "lan" otherwise
 	state    string
 	speed    int
@@ -26,18 +29,14 @@ type rawPortRead struct {
 }
 
 func readSysfsPorts() ([]rawPortRead, map[string]bool) {
-	reads := make([]rawPortRead, 0, 6)
-	present := make(map[string]bool, 6)
+	reads := make([]rawPortRead, 0, 8)
+	present := make(map[string]bool, 8)
 	wanName := "eth0"
 	if s := activeSite(); s != nil {
 		wanName = s.WANInterfaceName()
 	}
-	for i := 0; i < 6; i++ {
-		name := fmt.Sprintf("eth%d", i)
+	for _, name := range physicalPortNames() {
 		base := filepath.Join("/sys/class/net", name)
-		if _, err := os.Stat(base); err != nil {
-			continue
-		}
 		present[name] = true
 		state := readTrim(filepath.Join(base, "operstate"))
 		speed, speedErr := strconv.Atoi(readTrim(filepath.Join(base, "speed")))
@@ -52,7 +51,7 @@ func readSysfsPorts() ([]rawPortRead, map[string]bool) {
 		txB, txErr := strconv.ParseUint(readTrim(filepath.Join(base, "statistics/tx_bytes")), 10, 64)
 		crc, crcErr := strconv.ParseUint(readTrim(filepath.Join(base, "statistics/rx_crc_errors")), 10, 64)
 		role := "lan"
-		if name == "eth0" || name == wanName {
+		if name == wanName {
 			role = "wan"
 		}
 		reads = append(reads, rawPortRead{
@@ -74,6 +73,51 @@ func readSysfsPorts() ([]rawPortRead, map[string]bool) {
 	return reads, present
 }
 
+// physicalPortNames lists candidate physical Ethernet interfaces, skipping
+// loopback, bridges, Wi-Fi AP interfaces and tunnel/virtual devices. Reference
+// x86 gateways expose eth0..ethN; OpenWrt DSA devices expose wan/lanN names.
+func physicalPortNames() []string {
+	entries, err := os.ReadDir("/sys/class/net")
+	if err != nil {
+		return nil
+	}
+	out := make([]string, 0, 8)
+	for _, e := range entries {
+		name := e.Name()
+		if isVirtualIface(name) || readTrim(filepath.Join("/sys/class/net", name, "type")) != "1" {
+			continue
+		}
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// isVirtualIface reports whether an interface name belongs to a virtual or
+// wireless device that is not a physical port of this host.
+func isVirtualIface(name string) bool {
+	for _, p := range []string{
+		"lo", "br-", "phy", "wlan", "wl", "sit", "ip6", "ipip", "tun", "tap",
+		"veth", "docker", "wg", "gre", "gretap", "ifb", "bond", "team",
+		"swconfig", "vbox", "vmnet", "nubene", "vtun", "hsr", "macsec",
+		"erspan", "gtp", "gtpu", "barecon",
+	} {
+		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// portBaselineKey namespaces rate baselines per host so same-named interfaces
+// on the gateway and the app host never share a counter baseline.
+func portBaselineKey(rd rawPortRead) string {
+	if rd.host == "" {
+		return rd.name
+	}
+	return rd.host + "/" + rd.name
+}
+
 func (a *Agent) samplePortsNow() {
 	// Read all /sys/class/net files completely OUTSIDE domain locks so slow NIC/sysfs calls never block telemetry.
 	var reads []rawPortRead
@@ -84,6 +128,19 @@ func (a *Agent) samplePortsNow() {
 		if reads == nil {
 			// Gateway fetch failed: keep the last known port state and baselines.
 			return
+		}
+		for i := range reads {
+			reads[i].host = "gateway"
+		}
+		// Also report the app host's own physical ports so both chassis of the
+		// split topology are visible; local IDs are prefixed to stay unique.
+		localReads, localPresent := readSysfsPorts()
+		for i := range localReads {
+			localReads[i].host = "appHost"
+		}
+		reads = append(reads, localReads...)
+		for k, v := range localPresent {
+			present[k] = v
 		}
 		a.rates.mu.Lock()
 		stale := len(reads) > 0 && !reads[0].sampleAt.After(a.rates.lastRemoteSample)
@@ -107,9 +164,14 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 	histSamples := make([]portSampleInput, 0, len(reads))
 
 	a.rates.mu.Lock()
-	// Drop stale baselines for interfaces that temporarily vanished so reappearance re-baselines cleanly
+	// Drop stale baselines for interfaces that temporarily vanished so
+	// reappearance re-baselines cleanly. Split-mode keys are "host/iface".
 	for k := range a.rates.prevPortSamples {
-		if !present[k] {
+		ifName := k
+		if _, name, ok := strings.Cut(k, "/"); ok {
+			ifName = name
+		}
+		if !present[ifName] {
 			delete(a.rates.prevPortSamples, k)
 		}
 	}
@@ -125,8 +187,9 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 		var rxMbps, txMbps float64
 		var rxDelta, txDelta uint64
 		var rxDeltaValid, txDeltaValid, ratesValid bool
+		bkey := portBaselineKey(rd)
 		if linkUp {
-			if prev, ok := a.rates.prevPortSamples[rd.name]; ok {
+			if prev, ok := a.rates.prevPortSamples[bkey]; ok {
 				dt := rd.sampleAt.Sub(prev.ts).Seconds()
 				if rd.role == "wan" {
 					if dt > 0.2 && prev.rxValid && prev.txValid && rd.rxOK && rd.txOK {
@@ -145,6 +208,13 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 					txDelta = rd.txB - prev.txB
 					txDeltaValid = true
 				}
+				// Accumulate gateway WAN bytes per hour for the 24h total. The
+				// app host's own interfaces are not the internet uplink in split
+				// mode, so they are excluded.
+				if rd.role == "wan" && rd.host != "appHost" && rxDeltaValid && txDeltaValid {
+					a.rates.wanHourUpAcc += rxDelta
+					a.rates.wanHourDownAcc += txDelta
+				}
 				// Match live_rates.go validity window for instantaneous Mbps.
 				if dt > 0.2 && dt <= rateDtCeiling() && rxDeltaValid && txDeltaValid {
 					ratesValid = true
@@ -156,7 +226,7 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 				a.rates.wanRatePending = true
 			}
 			if rd.rxOK || rd.txOK {
-				a.rates.prevPortSamples[rd.name] = prevPortState{
+				a.rates.prevPortSamples[bkey] = prevPortState{
 					ts:      rd.sampleAt,
 					rxB:     rd.rxB,
 					txB:     rd.txB,
@@ -164,11 +234,11 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 					txValid: rd.txOK,
 				}
 			} else {
-				delete(a.rates.prevPortSamples, rd.name)
+				delete(a.rates.prevPortSamples, bkey)
 			}
 		} else {
 			// Link down: drop baseline so no rates are reported while down and reconnection re-baselines cleanly
-			delete(a.rates.prevPortSamples, rd.name)
+			delete(a.rates.prevPortSamples, bkey)
 			if rd.role == "wan" {
 				a.rates.wanRatePending = true
 			}
@@ -196,8 +266,13 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 			rx, tx := rxMbps, txMbps
 			rxPtr, txPtr = &rx, &tx
 		}
+		dispID := rd.name
+		if rd.host == "appHost" {
+			dispID = "app-" + rd.name
+		}
 		ports = append(ports, PortTelemetry{
-			ID:         rd.name,
+			ID:         dispID,
+			Host:       rd.host,
 			Role:       rd.role,
 			Status:     status,
 			SpeedMbps:  speedPtr,
@@ -208,7 +283,7 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 			RatesValid: ratesValid,
 		})
 		histSamples = append(histSamples, portSampleInput{
-			ID:         rd.name,
+			ID:         dispID,
 			LinkUp:     linkUp,
 			SpeedMbps:  speed,
 			RxDelta:    rxDelta,

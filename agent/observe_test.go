@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
@@ -573,13 +574,34 @@ func TestAgentProbeHealthTargetMihomoGitHub(t *testing.T) {
 		}
 	})
 
-	t.Run("reports unavailable when Mihomo is not configured", func(t *testing.T) {
+	t.Run("measures GitHub directly when no proxy core is configured", func(t *testing.T) {
+		// No network access in tests: serve a canned GitHub response through a
+		// swapped default client and assert the direct measurement path.
+		orig := http.DefaultClient
+		http.DefaultClient = &http.Client{Transport: cannedGitHubTransport{}}
+		defer func() { http.DefaultClient = orig }()
+
 		a := &Agent{}
 		ms, state := (gatewayBridge{a}).probeHealthTarget(context.Background(), "github.com")
-		if state != pingUnavailable || ms != 0 {
-			t.Fatalf("got (%v, %q), want (0, unavailable)", ms, state)
+		if state != pingOKDirect || ms <= 0 {
+			t.Fatalf("got (%v, %q), want (>0, %q)", ms, state, pingOKDirect)
 		}
 	})
+}
+
+// cannedGitHubTransport answers every request with a small GitHub robots.txt,
+// standing in for the real endpoint without network access.
+type cannedGitHubTransport struct{}
+
+func (cannedGitHubTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	// Stand in for real network latency so the measured round trip is a
+	// positive, deterministic value instead of a sub-microsecond rounding.
+	time.Sleep(2 * time.Millisecond)
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     make(http.Header),
+		Body:       io.NopCloser(strings.NewReader("User-agent: *\nDisallow:\n")),
+	}, nil
 }
 
 func TestObserveRoutes(t *testing.T) {

@@ -716,7 +716,10 @@ export function useDriveBrowser(initialRoot: string, onRootRestored?: (root: str
   useEffect(() => {
     const ctl = new AbortController();
     fetchDriveFileRoots(ctl.signal).then((list) => {
-      if (!ctl.signal.aborted) setNav((n) => ({ ...n, roots: list, rootsLoaded: true }));
+      if (ctl.signal.aborted) return;
+      setNav((n) => ({ ...n, roots: list, rootsLoaded: true }));
+      // No shared storage configured: cancel the directory listing that would fail with "invalid drive root".
+      if (list.length === 0) listAbortRef.current?.abort();
     });
     return () => ctl.abort();
   }, []);
@@ -788,9 +791,12 @@ export function useDriveBrowser(initialRoot: string, onRootRestored?: (root: str
   }, [nav.activeRoot, nav.currentPath]);
 
   useEffect(() => {
+    // Wait for the roots list, and skip listing entirely when no shared storage is configured.
+    if (!nav.rootsLoaded) return;
+    if (nav.roots.length === 0) return;
     void loadDir(nav.activeRoot, nav.currentPath, nav.showHidden);
     return () => listAbortRef.current?.abort();
-  }, [nav.activeRoot, nav.currentPath, nav.showHidden, loadDir]);
+  }, [nav.activeRoot, nav.currentPath, nav.showHidden, nav.rootsLoaded, nav.roots.length, loadDir]);
 
   useEffect(() => {
     if (!ui.banner || ui.banner.tone === "err") return;

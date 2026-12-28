@@ -54,7 +54,7 @@ const DEFAULT_VENDOR_PROBES = [
 export function VendorLatencyGrid({
   pings,
 }: {
-  pings?: Array<{ id: string; label: string; host?: string; latencyMs?: number; lost?: boolean }> | null;
+  pings?: Array<{ id: string; label: string; host?: string; latencyMs?: number; lost?: boolean; source?: "direct" }> | null;
   fallbackDirectMs?: number;
   fallbackProxyMs?: number;
 }) {
@@ -63,6 +63,8 @@ export function VendorLatencyGrid({
     <div className="grid grid-cols-5 gap-1 pt-1.5" aria-label={tr("线路延迟探针")}>
       {DEFAULT_VENDOR_PROBES.map((def) => {
         const hit = byId.get(def.id);
+        // A direct measurement (no proxy path) is labelled as such so users are not misled.
+        const rowLabel = hit?.source === "direct" ? tr("GitHub (直连)") : hit?.host && hit.host !== def.host ? hit.label : def.label;
         const ms = typeof hit?.latencyMs === "number" ? hit.latencyMs : undefined;
         const labelText = hit?.lost
           ? tr("超时")
@@ -79,7 +81,7 @@ export function VendorLatencyGrid({
                 ? "text-[var(--u5-warn)]"
                 : "text-[var(--u5-bad)]";
         return (
-          <div key={def.id} title={`${hit?.host && hit.host !== def.host ? hit.label : def.label} (${hit?.host || def.host})`} className="flex flex-col items-center justify-center gap-1 py-0.5">
+          <div key={def.id} title={`${rowLabel} (${hit?.host || def.host})`} className="flex flex-col items-center justify-center gap-1 py-0.5">
             <div className="flex h-[17px] items-center justify-center">
               {hit?.host && hit.host !== def.host ? <IspCarrierLogo size={16} /> : <ProbeVendorLogo id={def.id} size={16} />}
             </div>

@@ -16,6 +16,7 @@ import {
   MobileDriveSelector,
   type HdIdleSummary,
 } from "./DriveOverviewSection";
+import { driveSlotLabel } from "../../engine/normalize/baseSnapshot.ts";
 
 const selectStorage = (s: TelemetryState) => s.snap.storage;
 const selectGatewayIp = (s: TelemetryState) => s.snap.router.gatewayIp;
@@ -282,7 +283,10 @@ export function DriveV5({ snap, section, onSelectSection }: DriveV5Props) {
                     <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                       <span className="text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">{tr("目录空间分析")}</span>
                       <span className="u5-mono text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
-                        {usageRoot === "nvme" ? "NVMe M.2" : 'SATA 2.5"'}
+                        {(() => {
+                          const d = dataDrives.find((x) => getDriveRootKey(x) === usageRoot);
+                          return d ? driveSlotLabel(d) : usageRoot === "nvme" ? "NVMe M.2" : 'SATA 2.5"';
+                        })()}
                       </span>
                     </div>
                   }

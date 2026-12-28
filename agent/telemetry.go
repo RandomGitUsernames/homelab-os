@@ -170,6 +170,7 @@ func (a *Agent) publishTelemetryLocked() {
 	var apps *activeAppsSummary
 	if a.sub.traffic != nil {
 		mihomo = (opsBridge{a}).readMihomoCached()
+		mihomo.Deployed = a.proxyCoreDeployed(mihomo.Online)
 		summary := a.sub.traffic.LatestSummary()
 		apps = summary.ActiveApps
 		for i := range clients {
@@ -204,6 +205,14 @@ func (a *Agent) publishTelemetryLocked() {
 	if a.sub.traffic != nil {
 		snap.ActiveApps = apps
 		snap.Traffic24h = a.sub.traffic.totals24h(time.UnixMilli(snap.Timestamp))
+	}
+	if snap.Traffic24h == nil || snap.Traffic24h.Total == 0 {
+		// No per-connection buckets carry traffic (no proxy core reports them):
+		// fall back to the WAN interface byte totals so the 24h figure is real,
+		// never a fabricated zero.
+		if t := a.wanTotals24h(time.UnixMilli(snap.Timestamp)); t != nil {
+			snap.Traffic24h = t
+		}
 	}
 	if payload := encodeTelemetry(snap); payload != nil {
 		a.cache.cachedTelem.Store(payload)
@@ -478,7 +487,11 @@ func (a *Agent) refreshAsyncMetrics() {
 		rprovs = (opsBridge{a}).fetchMihomoRuleProviders()
 		mihomoOK = true
 		(opsBridge{a}).refreshMihomoMeta(false)
-		if wanIP, wanOK := readWanIPv4(); wanOK && wanIP != "" {
+		// Key the ISP lookup on the internet-facing public IP when known; the
+		// WAN interface address is often modem-private.
+		if ip, _, ok := a.publicIPSnapshot(); ok && ip != "" {
+			_, _, _ = a.resolveWanISP(ip)
+		} else if wanIP, wanOK := readWanIPv4(); wanOK && wanIP != "" {
 			_, _, _ = a.resolveWanISP(wanIP)
 		}
 	}()

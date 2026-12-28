@@ -141,6 +141,12 @@ export const DriveFileBrowser = memo(function DriveFileBrowser({
           </div>
         )}
 
+        {b.nav.rootsLoaded && b.nav.roots.length === 0 ? (
+          <div className="flex h-[240px] items-center justify-center text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
+            {tr("未配置共享存储")}
+          </div>
+        ) : (
+        <>
         <DriveToolbar
           activeRoot={b.nav.activeRoot}
           activeRootObj={b.activeRootObj}
@@ -197,6 +203,8 @@ export const DriveFileBrowser = memo(function DriveFileBrowser({
           onOpenPreview={b.openPreview}
           onOpenContextMenu={b.openContextMenu}
         />
+        </>
+        )}
       </section>
 
       <DriveSelectionDock

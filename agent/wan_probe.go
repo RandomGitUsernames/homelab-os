@@ -107,7 +107,7 @@ func pingLine(ctx context.Context, hosts []string, ping gw.PingFunc, noRoute fun
 	if len(hosts) == 0 {
 		return wanMeasurement{}
 	}
-	if ms, state := ping(ctx, hosts[0]); state == gw.PingOK {
+	if ms, state := ping(ctx, hosts[0]); state == gw.PingOK || state == gw.PingOKDirect {
 		return wanMeasurement{Measured: true, Online: true, Ms: ms}
 	}
 	type reply struct {
@@ -131,7 +131,7 @@ func pingLine(ctx context.Context, hosts []string, ping gw.PingFunc, noRoute fun
 	wg.Wait()
 	lost := 0
 	for _, r := range replies {
-		if r.state == gw.PingOK {
+		if r.state == gw.PingOK || r.state == gw.PingOKDirect {
 			return wanMeasurement{Measured: true, Online: true, Ms: r.ms}
 		}
 		if r.state == gw.PingTimeout {

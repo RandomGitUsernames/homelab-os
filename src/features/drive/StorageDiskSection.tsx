@@ -231,6 +231,11 @@ export function SmartSection() {
           {tr("机械盘{0}，未读取属性以免唤醒。{1}", POWER[report.state] ?? POWER.unknown, report.attrs.length > 0 ? tr("下方为 {0} 的读数。", fmtTime(report.readAt)) : "")}
         </div>
       )}
+      {report && report.attrs.length === 0 && !error && (
+        <div className="tool-note">
+          {tr("该介质无 SMART 属性")}
+        </div>
+      )}
       {report && report.attrs.length > 0 && (
         <div className="tool-list">
           {report.attrs.map((a) => (

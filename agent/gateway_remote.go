@@ -73,6 +73,10 @@ type remoteFastData struct {
 	cpuIdle     []uint64
 	wanIPv4     string
 	wanOK       bool
+	wanProto    string
+	tsJSON      string
+	tsOK        bool
+	temps       []NamedTemp
 	tempC       float64
 	tempOK      bool
 	ports       []rawPortRead
@@ -241,7 +245,7 @@ func parseRemoteFast(raw string, site *config.SiteConfig) *remoteFastData {
 	}
 	wanName := site.WANInterfaceName()
 	section := ""
-	var sysLines, tempLines, wanipLines, portLines, leaseLines, neighLines, ctLines, ubusLines []string
+	var sysLines, tempLines, wanipLines, portLines, leaseLines, neighLines, ctLines, ubusLines, tsLines []string
 	curInfoIf, curStaIf := "", ""
 	infoBody := map[string]*strings.Builder{}
 	staBody := map[string]*strings.Builder{}
@@ -293,6 +297,8 @@ func parseRemoteFast(raw string, site *config.SiteConfig) *remoteFastData {
 			ctLines = append(ctLines, line)
 		case "UBUS":
 			ubusLines = append(ubusLines, line)
+		case "TS":
+			tsLines = append(tsLines, line)
 		}
 	}
 	for ifn, sb := range infoBody {
@@ -317,6 +323,10 @@ func parseRemoteFast(raw string, site *config.SiteConfig) *remoteFastData {
 	d.neigh = []byte(strings.Join(neighLines, "\n"))
 	d.ubusIfaces = []byte(strings.Join(ubusLines, "\n"))
 	parseRemoteFastCT(d, ctLines)
+	if len(tsLines) > 0 {
+		d.tsJSON = strings.TrimSpace(strings.Join(tsLines, ""))
+		d.tsOK = strings.HasPrefix(d.tsJSON, "{")
+	}
 	return d
 }
 
@@ -370,38 +380,19 @@ func parseRemoteFastSys(d *remoteFastData, sysLines, tempLines []string) {
 			d.cpuIdle = append(d.cpuIdle, idle)
 		}
 	}
-	// TEMP: prefer a cpu/soc sensor, else the first plausible reading.
-	fallbackTemp := 0.0
-	for _, line := range tempLines {
-		name, val, ok := strings.Cut(strings.TrimSpace(line), "|")
-		if !ok {
-			continue
-		}
-		milli, err := strconv.ParseFloat(strings.TrimSpace(val), 64)
-		if err != nil {
-			continue
-		}
-		c := milli / 1000.0
-		if c < -40 || c > 120 {
-			continue
-		}
-		lower := strings.ToLower(name)
-		if strings.Contains(lower, "cpu") || strings.Contains(lower, "soc") || strings.Contains(lower, "thermal") {
-			d.tempC, d.tempOK = round1(c), true
-			break
-		}
-		if fallbackTemp == 0 {
-			fallbackTemp = c
-		}
-	}
-	if !d.tempOK && fallbackTemp > 0 {
-		d.tempC, d.tempOK = round1(fallbackTemp), true
-	}
+	d.temps, d.tempC, d.tempOK = parseRemoteTempSection(tempLines)
 }
 
 // parseRemoteFastPorts fills the WAN address and per-port sysfs readings.
 func parseRemoteFastPorts(d *remoteFastData, wanipLines, portLines []string, wanName string) {
 	// WANIP
+	for _, line := range wanipLines {
+		if trim := strings.TrimSpace(line); strings.HasPrefix(trim, "PROTO|") {
+			if p := strings.TrimSpace(strings.TrimPrefix(trim, "PROTO|")); p != "" {
+				d.wanProto = p
+			}
+		}
+	}
 	for _, line := range wanipLines {
 		fields := strings.Fields(line)
 		for i, f := range fields {
@@ -718,30 +709,59 @@ func applyRemoteSystem(a *Agent, out *SystemTelemetry, d *remoteFastData) {
 	}
 	if len(d.cpuTotal) > 0 {
 		a.rates.mu.Lock()
-		if d.cpuTotal[0] > 0 && a.rates.prevCPUTotal > 0 && d.cpuTotal[0] > a.rates.prevCPUTotal {
+		// A baseline taken from the other host would produce a nonsense delta.
+		hostSwitch := a.rates.prevCPUHost != "" && a.rates.prevCPUHost != "gateway"
+		if d.cpuTotal[0] > 0 && a.rates.prevCPUTotal > 0 && d.cpuTotal[0] > a.rates.prevCPUTotal && !hostSwitch {
 			dt := float64(d.cpuTotal[0] - a.rates.prevCPUTotal)
 			di := float64(d.cpuIdle[0] - a.rates.prevCPUIdle)
 			if dt > 0 {
 				v := round1(maxFloat(0, (1.0-di/dt)*100.0))
 				out.CPUPct = &v
+				a.rates.lastGatewayCPUPct = &v
+			}
+		} else if a.rates.lastGatewayCPUPct != nil {
+			if d.cpuTotal[0] > 0 && d.cpuTotal[0] < a.rates.prevCPUTotal {
+				// Gateway counters reset (reboot): drop the stale measurement
+				// rather than repeat it.
+				a.rates.lastGatewayCPUPct = nil
+			} else {
+				// Same cached snapshot seen again: repeat the last valid
+				// measurement instead of reporting absence.
+				last := *a.rates.lastGatewayCPUPct
+				out.CPUPct = &last
 			}
 		}
 		a.rates.prevCPUTotal = d.cpuTotal[0]
 		a.rates.prevCPUIdle = d.cpuIdle[0]
+		a.rates.prevCPUHost = "gateway"
 		for idx := 1; idx < len(d.cpuTotal) && idx <= 4; idx++ {
 			ci := idx - 1
-			if d.cpuTotal[idx] > 0 && a.rates.prevCoreTotal[ci] > 0 && d.cpuTotal[idx] > a.rates.prevCoreTotal[ci] {
+			if d.cpuTotal[idx] > 0 && a.rates.prevCoreTotal[ci] > 0 && d.cpuTotal[idx] > a.rates.prevCoreTotal[ci] && !hostSwitch {
 				dt := float64(d.cpuTotal[idx] - a.rates.prevCoreTotal[ci])
 				di := float64(d.cpuIdle[idx] - a.rates.prevCoreIdle[ci])
 				if dt > 0 {
 					v := round1(maxFloat(0, (1.0-di/dt)*100.0))
 					out.CPUCores[ci] = &v
+					a.rates.lastGatewayCores[ci] = &v
+				}
+			} else if a.rates.lastGatewayCores[ci] != nil {
+				if d.cpuTotal[idx] > 0 && d.cpuTotal[idx] < a.rates.prevCoreTotal[ci] {
+					a.rates.lastGatewayCores[ci] = nil
+				} else {
+					last := *a.rates.lastGatewayCores[ci]
+					out.CPUCores[ci] = &last
 				}
 			}
 			a.rates.prevCoreTotal[ci] = d.cpuTotal[idx]
 			a.rates.prevCoreIdle[ci] = d.cpuIdle[idx]
 		}
 		a.rates.mu.Unlock()
+	}
+	if d.wanProto != "" {
+		out.WanProto = d.wanProto
+	}
+	if len(d.temps) > 0 {
+		out.Temps = d.temps
 	}
 	if d.tempOK {
 		t := d.tempC

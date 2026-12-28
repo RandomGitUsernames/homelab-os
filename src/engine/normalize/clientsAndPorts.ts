@@ -367,6 +367,7 @@ export function normalizePorts(
     const crcNum = finiteNum(lp.crcErrors);
     out.push({
       id: idTrim.toUpperCase(),
+      host: lp.host === "gateway" || lp.host === "appHost" ? lp.host : undefined,
       ...meta,
       status,
       speedMbps: speedNum !== undefined ? speedNum : 0,

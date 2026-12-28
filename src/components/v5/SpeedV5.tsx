@@ -44,6 +44,7 @@ const selectSpeedSlice = (s: TelemetryState) => ({
   publicState: s.snap.router.publicState,
   bufferbloatGrade: s.snap.sqm.bufferbloatGrade,
   has25g: s.snap.ports.some((p) => p.status === "up-2.5g"),
+  mihomoDeployed: s.snap.mihomo.deployed,
 });
 
 interface SpeedV5Props {
@@ -62,6 +63,8 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
   const publicState = snap ? snap.router.publicState : storeSlice.publicState;
   const bufferbloatGrade = snap ? snap.sqm.bufferbloatGrade : storeSlice.bufferbloatGrade;
   const has25g = snap ? snap.ports.some((p) => p.status === "up-2.5g") : storeSlice.has25g;
+  const mihomoDeployed = snap ? snap.mihomo.deployed : storeSlice.mihomoDeployed;
+  const proxyUnavailable = mode === "proxy" && mihomoDeployed === false;
 
   const compact = useCompactLayout();
   const proxyRefreshAttemptsRef = useRef(0);
@@ -124,7 +127,7 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
           icon: <Globe size={17} variant="outline" />,
           label: tr("运营商"),
           title: ispDisplay || ispName || tr("公网宽带"),
-          subtitle: wanIp || publicState || "PPPoE",
+          subtitle: wanIp || publicState || "WAN",
         }
       : mode === "lan"
         ? {
@@ -137,7 +140,11 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
             icon: <Globe size={17} variant="outline" />,
             label: tr("代理链路"),
             title: tr("Mihomo 代理"),
-            subtitle: runner.proxyNodes.length > 0 ? tr("{0} 个可用节点", runner.proxyNodes.length) : tr("代理分流"),
+            subtitle: proxyUnavailable
+              ? tr("代理内核未部署，代理测速不可用")
+              : runner.proxyNodes.length > 0
+                ? tr("{0} 个可用节点", runner.proxyNodes.length)
+                : tr("代理分流"),
           };
 
   const targetMeta =
@@ -152,7 +159,7 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
             subtitle: has25g ? "2.5 GbE" : "GbE",
           }
         : {
-            title: runner.selectedProxyNode || tr("暂无可用节点"),
+            title: proxyUnavailable ? tr("代理内核未部署") : runner.selectedProxyNode || tr("暂无可用节点"),
             subtitle: tr("目标节点"),
           };
 
@@ -198,6 +205,7 @@ export function SpeedV5({ snap, mode, modePicker, onRunningChange }: SpeedV5Prop
           selectedProxyNode={runner.selectedProxyNode}
           onSelectProxyNode={runner.setSelectedProxyNode}
           onStart={runner.startTest}
+          startDisabled={proxyUnavailable}
           onStop={() => runner.stopTest(false)}
           onReset={runner.resetMeasurements}
         />

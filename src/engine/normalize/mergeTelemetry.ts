@@ -59,19 +59,21 @@ export function mergeLiveTelemetry(
   const latMs = finiteNum(sys.wanLatencyMs);
 
   const cpu = finiteNum(sys.cpuPct);
-  const cores: [number, number, number, number] | undefined =
+  // Core count follows the real SoC (ARM gateways are not 4-core); any finite list is accepted.
+  const cores: number[] | undefined =
     Array.isArray(sys.cpuCores) &&
-    sys.cpuCores.length === 4 &&
+    sys.cpuCores.length >= 1 &&
     sys.cpuCores.every((n) => typeof n === "number" && Number.isFinite(n))
-      ? (sys.cpuCores as [number, number, number, number])
+      ? sys.cpuCores
       : undefined;
 
   const wanOnline = sys.wanOnline === true;
   const wanIpStr = typeof sys.wanIp === "string" && sys.wanIp ? sys.wanIp : undefined;
+  const wanProto = typeof sys.wanProto === "string" && sys.wanProto.trim() ? sys.wanProto.trim().toUpperCase() : "";
   const wanLabel = wanIpStr
-    ? `WAN (PPPoE) / ${wanIpStr}`
+    ? wanProto ? `WAN (${wanProto}) / ${wanIpStr}` : `WAN / ${wanIpStr}`
     : wanOnline
-      ? tr("WAN (PPPoE) (在线)")
+      ? wanProto ? tr("WAN ({0}) 在线", wanProto) : tr("WAN 在线")
       : tr("WAN 未拨号");
 
   const tailscaleRaw =
@@ -81,6 +83,23 @@ export function mergeLiveTelemetry(
 
   const nextRouterRaw = {
     ...base.router,
+    // Identity comes from telemetry; empty until the gateway reports it.
+    model: cleanStr(sys.host),
+    cpuModel: cores ? `${cores.length} cores` : "",
+    publicIp: cleanStr(sys.publicIp) || undefined,
+    publicIpAt: finiteNum(sys.publicIpAt),
+    wanProto: wanProto || undefined,
+    temps: Array.isArray(sys.temps)
+      ? sys.temps.filter(
+          (t) =>
+            t &&
+            typeof t === "object" &&
+            typeof t.name === "string" &&
+            t.name.length > 0 &&
+            typeof t.tempC === "number" &&
+            Number.isFinite(t.tempC),
+        )
+      : undefined,
     osVersion: (typeof sys.osVersion === "string" && sys.osVersion) || base.router.osVersion,
     kernelVersion:
       typeof sys.kernelVersion === "string" && sys.kernelVersion
@@ -114,7 +133,7 @@ export function mergeLiveTelemetry(
     ispDisplay: typeof sys.wanIsp === "string" && sys.wanIsp ? sys.wanIsp : undefined,
     ispAsn: typeof sys.wanAsn === "string" && sys.wanAsn ? sys.wanAsn : undefined,
     ispCarrierId: sys.wanCarrierId || undefined,
-    publicState: wanIpStr ? (tr("PPPoE 已拨号 / 桥接直通")) : (tr("WAN 未拨号")),
+    publicState: wanIpStr ? tr("WAN 已连接") : tr("WAN 未拨号"),
   };
   const nextRouter = reuseObjectIfEqual(base.router, nextRouterRaw, 4);
 
@@ -137,6 +156,10 @@ export function mergeLiveTelemetry(
     const idStr = cleanStr(d.id);
     if (!mount && !device && !idStr) continue;
     const isSata = mount.includes("sata") || device.includes("sda");
+    const mediaType =
+      d.mediaType === "nvme" || d.mediaType === "sata" || d.mediaType === "flash" || d.mediaType === "unknown"
+        ? d.mediaType
+        : undefined;
     const healthPct = finiteNum(d.healthPct);
     const powerOnHours = finiteNum(d.powerOnHours);
     const tbwTb = finiteNum(d.tbwTb);
@@ -148,7 +171,10 @@ export function mergeLiveTelemetry(
       name: (typeof d.name === "string" && d.name) || mount || device || idStr,
       model: (typeof d.model === "string" && d.model) || device,
       busType: "Built-in",
-      interface: isSata ? "Internal SATA 3.0" : "M.2 NVMe",
+      // Media type from the agent when present; the old mount/device guess stays as fallback.
+      interface: mediaType === "flash" ? "SPI NAND flash (ubifs)" : mediaType === "sata" || isSata ? "Internal SATA 3.0" : "M.2 NVMe",
+      mediaType,
+      smartSupported: typeof d.smartSupported === "boolean" ? d.smartSupported : undefined,
       mountPoint: mount,
       filesystem: (typeof d.filesystem === "string" && d.filesystem) || "ext4",
       role: (typeof d.role === "string" && d.role) || device,
@@ -439,8 +465,27 @@ export function mergeLiveTelemetry(
             .filter(([, p]) => p && typeof p === "object" && typeof p.now === "string" && p.now)
             .map(([k, p]) => [k, p.now!])
         );
-  const nextMihomoRaw = mihomoRaw?.online
+  // deployed === false means the proxy core is not installed anywhere: say so, do not imply a stopped core.
+  const nextMihomoRaw = mihomoRaw?.deployed === false
     ? {
+        deployed: false,
+        online: false,
+        version: tr("代理内核未部署"),
+        path: [],
+        rates: [],
+        proxyRates: [],
+        mode: "direct" as MihomoMode,
+        tunStack: tr("底座直连"),
+        memoryMb: undefined,
+        activeConnections: undefined,
+        proxyTrafficGb: undefined,
+        directTrafficGb: undefined,
+        proxyRateMbps: undefined,
+        directRateMbps: undefined,
+      }
+    : mihomoRaw?.online
+    ? {
+        deployed: mihomoRaw.deployed,
         online: true,
         version: typeof mihomoRaw.version === "string" ? mihomoRaw.version : "",
         path: mainPath(mMode, selections),
@@ -458,6 +503,7 @@ export function mergeLiveTelemetry(
         directRateMbps: finiteNum(mihomoRaw.directRateMbps),
       }
     : {
+        deployed: mihomoRaw?.deployed,
         online: false,
         version: tr("未启动 (Nikki 已停止)"),
         path: base.mihomo.path.length === 0 ? base.mihomo.path : [],
@@ -477,7 +523,7 @@ export function mergeLiveTelemetry(
   const cleanTailscaleVersion =
     typeof tailscaleRaw?.version === "string" && tailscaleRaw.version
       ? `v${tailscaleRaw.version.replace(/^v/i, "").split("-")[0]}`
-      : "--";
+      : "";
   const nextTailscale = reuseObjectIfEqual(
     base.tailscale,
     {

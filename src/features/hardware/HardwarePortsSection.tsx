@@ -68,42 +68,47 @@ export function HardwarePortsSection({
       ? activePortChart.labels
       : ["-12m", "-6m", tr("现在")];
 
+  // The N150 chassis art, front I/O and exploded layers only match the reference x86 board.
+  const isReferenceChassis = /BKHD|N150/i.test(snap.router.model);
+
   return (
     <section className="u5-m-card flex flex-col gap-3.5 p-4 lg:!rounded-none lg:!border-0 lg:!bg-transparent lg:p-0 lg:!shadow-none">
       {!compact && (
         <div className="flex flex-col gap-0.5">
           <span className="whitespace-nowrap text-[length:var(--u5-fs-md)] font-semibold text-[var(--u5-ink)]">
-            BKHD H31XF-N150
+            {snap.router.model || tr("网关")}
           </span>
           <div className="u5-mono truncate text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-            {snap.router.cpuModel} / {snap.router.osVersion}
+            {[snap.router.cpuModel, snap.router.osVersion].filter(Boolean).join(" / ") || "—"}
           </div>
         </div>
       )}
 
-      <div className="u5-n150-stage relative flex h-[210px] w-full items-center justify-center overflow-hidden sm:h-[250px] lg:h-[260px] [&_.bk-drawing]:!my-0 [&_.bk-drawing]:shrink-0">
-        <N150Chassis
-          view={chassisView}
-          manual={chassisManual}
-          artPrefix="hw-front"
-          onCamera={(v, m) => {
-            setChassisView(v);
-            setChassisManual(m);
-          }}
-          select={(id) => {
-            const hit = ports.find((p) => p.id.toLowerCase() === id.toLowerCase());
-            if (hit) onSelectPort(hit.id);
-            else setSelectedFrontPort(id);
-          }}
-          ports={ports}
-          io={snap.router.hardwareIo}
-          online={true}
-          rpm={fan?.rpm ?? snap.router.fanRpm}
-        />
-      </div>
+      {isReferenceChassis && (
+        <div className="u5-n150-stage relative flex h-[210px] w-full items-center justify-center overflow-hidden sm:h-[250px] lg:h-[260px] [&_.bk-drawing]:!my-0 [&_.bk-drawing]:shrink-0">
+          <N150Chassis
+            view={chassisView}
+            manual={chassisManual}
+            artPrefix="hw-front"
+            onCamera={(v, m) => {
+              setChassisView(v);
+              setChassisManual(m);
+            }}
+            select={(id) => {
+              const hit = ports.find((p) => p.id.toLowerCase() === id.toLowerCase());
+              if (hit) onSelectPort(hit.id);
+              else setSelectedFrontPort(id);
+            }}
+            ports={ports}
+            io={snap.router.hardwareIo}
+            online={true}
+            rpm={fan?.rpm ?? snap.router.fanRpm}
+          />
+        </div>
+      )}
 
       <div className="flex flex-col gap-2">
-        {chassisView === "front" ? (
+        {chassisView === "front" && isReferenceChassis ? (
           <div className="bk-twin !flex min-h-[84px] w-full items-center [container-type:inline-size] [&_.bk-front]:!min-h-[84px] [&_.bk-front]:w-full [&_.bk-front]:!pb-0 [&_.bk-front_button]:rounded-[var(--u5-r-ctrl)] [&_.bk-front_button]:px-1 [&_.bk-front_button]:py-1.5 [&_.bk-front_button]:transition [&_.bk-front_button:hover]:bg-[var(--u5-hover)]">
             <FrontPorts
               active={selectedFrontPort}
@@ -149,7 +154,7 @@ export function HardwarePortsSection({
         )}
 
         <div className="flex min-h-[42px] items-center border-t border-[var(--u5-hairline)] pt-2.5">
-          {chassisView === "front" ? (
+          {chassisView === "front" && isReferenceChassis ? (
             <div className="bk-twin !block w-full [&_.bk-inspector]:!border-t-0 [&_.bk-inspector]:!pt-0">
               <FrontInspector id={selectedFrontPort} io={snap.router.hardwareIo} />
             </div>
@@ -207,6 +212,28 @@ export function HardwarePortsSection({
           ) : null}
         </div>
       </div>
+
+      {!isReferenceChassis && (
+        <div className="flex flex-col gap-1 text-[length:var(--u5-fs-sm)]">
+          {snap.router.temps && snap.router.temps.length > 0 &&
+            snap.router.temps.map((t) => (
+              <div key={t.name} className="flex items-center justify-between gap-3">
+                <span className="truncate text-[var(--u5-ink-2)]">{t.name}</span>
+                <span className="u5-mono font-medium text-[var(--u5-ink)]">{Math.round(t.tempC)}°C</span>
+              </div>
+            ))}
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[var(--u5-ink-2)]">{tr("散热")}</span>
+            <span className="u5-mono font-medium text-[var(--u5-ink)]">
+              {fan && fan.available === false
+                ? tr("无风扇 (被动散热)")
+                : typeof fan?.rpm === "number" && fan.rpm > 0
+                  ? `${fan.rpm} RPM`
+                  : "—"}
+            </span>
+          </div>
+        </div>
+      )}
 
       {activePort && (
         <div className="flex flex-col gap-1.5">

@@ -28,6 +28,7 @@ const (
 // two failures say nothing about the line.
 const (
 	PingOK          = "ok"
+	PingOKDirect    = "ok-direct"   // measured without a proxy core: direct HTTPS round trip
 	PingTimeout     = "timeout"     // sent, no reply in time
 	PingUnavailable = "unavailable" // the probe could not run or could not send
 	PingUnparsed    = "unparsed"    // a reply came back in a form this does not read
@@ -40,7 +41,10 @@ type PingTarget struct {
 	LatencyMs *float64 `json:"latencyMs,omitempty"` // absent: not measured yet
 	Lost      bool     `json:"lost,omitempty"`      // measured, no reply
 	State     string   `json:"state,omitempty"`     // absent: not measured yet
-	At        int64    `json:"at,omitempty"`
+	// Source marks how the measurement was taken: "direct" when no proxy core
+	// was deployed and the round trip was measured over the plain connection.
+	Source string `json:"source,omitempty"`
+	At     int64  `json:"at,omitempty"`
 }
 
 type PingFunc func(ctx context.Context, host string) (ms float64, state string)
@@ -80,12 +84,47 @@ func (p *HealthPinger) Attach(onPush, onPull func()) {
 	p.Mu.Unlock()
 }
 
-// ProbeHealthTarget probes github.com via Mihomo delay check and other targets via ICMP.
+// ProbeHealthTarget probes github.com via the Mihomo delay check when a proxy
+// core is deployed, or directly over HTTPS otherwise; other targets use ICMP.
 func ProbeHealthTarget(ctx context.Context, host string, proxyGroups []string, mihomoReady bool, mihomoReqCtx func(ctx context.Context, method, path string, body io.Reader) (*http.Response, error)) (float64, string) {
 	if host == "github.com" {
-		return MihomoDelayProbe(ctx, GitHubProbeTargetURL, proxyGroups, mihomoReady, mihomoReqCtx)
+		if mihomoReady {
+			return MihomoDelayProbe(ctx, GitHubProbeTargetURL, proxyGroups, mihomoReady, mihomoReqCtx)
+		}
+		return directHTTPSProbe(ctx, GitHubProbeTargetURL)
 	}
 	return ICMPPing(ctx, host)
+}
+
+// directHTTPSProbe measures an HTTPS round trip to targetURL over the plain
+// connection. It is the honest fallback for the GitHub target when no proxy
+// core is deployed: a real reachability and response-time measurement,
+// labelled "direct" so it is never mistaken for proxy-node latency.
+func directHTTPSProbe(ctx context.Context, targetURL string) (float64, string) {
+	probeCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, targetURL, nil)
+	if err != nil {
+		return 0, PingUnavailable
+	}
+	start := time.Now()
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		if probeCtx.Err() != nil && ctx.Err() == nil {
+			return 0, PingTimeout // asked, no reply in time
+		}
+		return 0, PingUnavailable
+	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
+	_ = resp.Body.Close()
+	elapsed := float64(time.Since(start).Microseconds()) / 1000.0
+	if resp.StatusCode >= 500 {
+		return 0, PingUnparsed
+	}
+	if elapsed <= 0 || elapsed > 60000 {
+		return 0, PingUnparsed
+	}
+	return sysx.Round1(elapsed), PingOKDirect
 }
 
 func MihomoDelayProbe(ctx context.Context, targetURL string, groups []string, mihomoReady bool, mihomoReqCtx func(ctx context.Context, method, path string, body io.Reader) (*http.Response, error)) (float64, string) {
@@ -225,8 +264,12 @@ func (p *HealthPinger) View(ctx context.Context, now time.Time) []PingTarget {
 					t := &p.Targets[idx]
 					at := time.Now()
 					t.At, t.State, t.Lost, t.LatencyMs = at.UnixMilli(), state, state == PingTimeout, nil
-					if state == PingOK {
+					t.Source = ""
+					if state == PingOK || state == PingOKDirect {
 						t.LatencyMs = &ms
+						if state == PingOKDirect {
+							t.Source = "direct"
+						}
 					}
 					id := t.ID
 					obs := p.Observe

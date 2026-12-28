@@ -119,8 +119,8 @@ function ProxyOverviewRail({
       <section className="flex flex-col gap-2.5">
         <div className="flex items-center justify-between gap-2">
           <span className="text-[length:var(--u5-fs-base)] font-semibold text-[var(--u5-ink)]">{tr("代理核心与分流")}</span>
-          <span className={`u5-mono text-[length:var(--u5-fs-xs)] font-medium ${snap.mihomo.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
-            {snap.mihomo.online ? tr("运行中") : tr("离线")}
+          <span className={`u5-mono text-[length:var(--u5-fs-xs)] font-medium ${snap.mihomo.deployed === false ? "text-[var(--u5-ink-3)]" : snap.mihomo.online ? "text-[var(--u5-ok)]" : "text-[var(--u5-bad)]"}`}>
+            {snap.mihomo.deployed === false ? tr("未部署") : snap.mihomo.online ? tr("运行中") : tr("离线")}
           </span>
         </div>
 
@@ -129,7 +129,7 @@ function ProxyOverviewRail({
         <div className="flex flex-col text-[length:var(--u5-fs-sm)]">
           <div className="flex items-center justify-between py-[3px]">
             <span className="text-[var(--u5-ink-2)]">{tr("内核版本")}</span>
-            <span className="u5-mono font-medium text-[var(--u5-ink)]">{snap.mihomo.version}</span>
+            <span className="u5-mono font-medium text-[var(--u5-ink)]">{snap.mihomo.version || "—"}</span>
           </div>
           <div className="flex items-center justify-between py-[3px]">
             <span className="text-[var(--u5-ink-2)]">{tr("网络栈 / 内存")}</span>
@@ -764,8 +764,9 @@ export function ProxyOverviewTab({
     return Math.max(1, activeRankRows.reduce((acc, r) => acc + r.total, 0));
   }, [analytics, activeRankRows]);
 
-  const proxyTotal = totals ? fmtGb(totals.proxy) : "—";
-  const directTotal = totals ? fmtGb(totals.direct) : "—";
+  // No deployed core means no proxy samples at all: show —, never a fabricated 0 B.
+  const proxyTotal = snap.mihomo.deployed === false || !totals ? "—" : fmtGb(totals.proxy);
+  const directTotal = snap.mihomo.deployed === false || !totals ? "—" : fmtGb(totals.direct);
   const proxySharePct =
     totals && totals.proxy + totals.direct > 0
       ? Math.round((totals.proxy / (totals.proxy + totals.direct)) * 1000) / 10

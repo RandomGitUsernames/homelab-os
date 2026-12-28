@@ -158,7 +158,8 @@ test("Hardware views use reported measurements, including a stopped fan, and cle
   };
   const live = {
     timestamp: 1000,
-    system: { fan, fanRpm: 0, hardwareIo },
+    // Reference chassis identity so the N150 art path renders (gated on model match).
+    system: { host: "BKHD H31XF-N150", fan, fanRpm: 0, hardwareIo },
     ports: [
       {
         id: "eth0",
@@ -314,10 +315,10 @@ test("Hardware views use reported measurements, including a stopped fan, and cle
   const top = renderToStaticMarkup(createElement(N150Chassis, { view: "top", ports: [], rpm: 0 }));
   assert.equal(top.match(/fill="url\(#bk-blade\)"/g)?.length, 7);
   assert.doesNotMatch(top, /will-change:transform/);
-  const stopped = mergeLiveTelemetry(snap, { ...live, system: { fan: { available: false }, fanRpm: 0 } });
+  const stopped = mergeLiveTelemetry(snap, { ...live, system: { host: "BKHD H31XF-N150", fan: { available: false }, fanRpm: 0 } });
   assert.equal(stopped.router.fanRpm, undefined);
   assert.equal(stopped.router.hardwareIo, undefined);
-  const moving = mergeLiveTelemetry(snap, { ...live, system: { fan: { ...fan, rpm: 1520 }, fanRpm: 1520 } });
+  const moving = mergeLiveTelemetry(snap, { ...live, system: { host: "BKHD H31XF-N150", fan: { ...fan, rpm: 1520 }, fanRpm: 1520 } });
   assert.equal(moving.router.fanRpm, 1520);
 
   const { N150ExplodedView, ExplodedInspector } = await vite.ssrLoadModule("/src/components/N150ExplodedView.tsx");

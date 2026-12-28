@@ -118,28 +118,42 @@ type agentSubsystems struct {
 // agentRateState holds CPU/RAPL/port/WAN rate samples and WAN probe health.
 // Protected by mu, except wanAddress which uses atomic.Pointer.
 type agentRateState struct {
-	mu              sync.Mutex
-	prevCPUTotal    uint64
-	prevCPUIdle     uint64
-	prevCoreTotal   [4]uint64
-	prevCoreIdle    [4]uint64
-	prevRaplUJ      uint64
-	prevRaplTime    time.Time
-	prevPortSamples map[string]prevPortState
+	mu            sync.Mutex
+	prevCPUTotal  uint64
+	prevCPUIdle   uint64
+	prevCoreTotal [4]uint64
+	prevCoreIdle  [4]uint64
+	// prevCPUHost records which host the CPU counters were last read from
+	// ("gateway" or "local"). A baseline from the other host would produce a
+	// nonsense delta, so the first sample after a host switch only re-baselines.
+	prevCPUHost string
+	// lastGatewayCPUPct/lastGatewayCores hold the most recent valid gateway
+	// CPU measurement. The remote fast snapshot is shared by several readers
+	// within its TTL: a reader that sees unchanged counters repeats the last
+	// measurement instead of reporting absence.
+	lastGatewayCPUPct *float64
+	lastGatewayCores  [4]*float64
+	prevRaplUJ        uint64
+	prevRaplTime      time.Time
+	prevPortSamples   map[string]prevPortState
 	// lastRemoteSample is the sampleAt of the newest gateway port batch
 	// already applied, so cached batches are not applied twice.
 	lastRemoteSample time.Time
 	wanRates         []RateSample
 	wanRatePending   bool
 	wanHours         []WANHour
-	wanAddress       atomic.Pointer[wanAddressSummary]
-	wanLatencyMs     float64
-	wanProbeAt       time.Time
-	wanProbeOnline   bool
-	wanHopMs         *float64    // to the carrier gateway, nil when it does not answer
-	wanPing          gw.PingFunc // nil: ICMP
-	wanISPCache      wanISPCache
-	wanISPAttempts   map[string]time.Time
+	// wanHourUpAcc/wanHourDownAcc accumulate WAN interface byte deltas since
+	// the last recordWAN flush into the current hour bucket.
+	wanHourUpAcc   uint64
+	wanHourDownAcc uint64
+	wanAddress     atomic.Pointer[wanAddressSummary]
+	wanLatencyMs   float64
+	wanProbeAt     time.Time
+	wanProbeOnline bool
+	wanHopMs       *float64    // to the carrier gateway, nil when it does not answer
+	wanPing        gw.PingFunc // nil: ICMP
+	wanISPCache    wanISPCache
+	wanISPAttempts map[string]time.Time
 }
 
 // clientLastKnown records the connection type a device was last positively
@@ -256,6 +270,20 @@ type Agent struct {
 	wireless agentWirelessState
 	mihomo   agentMihomoState
 	ops      agentOpsLocks
+
+	// publicIP* holds the last internet-facing public IP discovered by an
+	// external probe (from the gateway in split mode). The WAN interface
+	// address is often modem-private and is not a substitute.
+	publicIPOnce sync.Once
+	publicIPMu   sync.Mutex
+	publicIP     string
+	publicIPAt   time.Time
+	// lastRemoteSys caches the last good gateway system block so a stale
+	// remote snapshot degrades to briefly-stale gateway data instead of
+	// silently switching to app-host stats under the gateway's name.
+	remoteSysMu     sync.Mutex
+	lastRemoteSys   *SystemTelemetry
+	lastRemoteSysAt time.Time
 }
 
 type prevPortState struct {

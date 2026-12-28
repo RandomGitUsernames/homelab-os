@@ -11,9 +11,16 @@ import {
 } from "../../components/v5/KubaiIcons";
 import type { NetworkSnapshot, SnapshotFreshness } from "../../types/network";
 import type { PingProbeItem } from "../../engine/policy6Api";
+import { isRfc1918 } from "../../engine/normalize/baseSnapshot.ts";
 import { IspCarrierLogo } from "../../components/IspCarrierLogo";
 import { N150Chassis } from "../../components/N150Chassis";
 import { CapsuleSeg, DualAreaChart, VendorLatencyGrid, fmtGb, fmtMbps, fmtUptimeZh } from "../../components/v5/UniFiPrimitives";
+
+// Temperature cell for a storage row: the measured die temperature, or an
+// em dash when the device exposes none (flash media typically does not).
+function driveTempLabel(d: NetworkSnapshot["storage"][number]) {
+  return typeof d.tempC === "number" && d.tempC > 0 ? `${Math.round(d.tempC)}°C` : "—";
+}
 
 export interface OverviewChartSeries {
   down: number[];
@@ -293,8 +300,18 @@ export function OverviewWanSection({
         {sidebarTab === "wan1" ? (
           <div className="flex flex-col text-[length:var(--u5-fs-sm)]">
             <div className="flex items-center justify-between gap-3 py-[3px]">
-              <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">WAN IPv4</span>
-              <span className="u5-mono truncate text-right font-medium text-[var(--u5-ink)]">{snap.router.wanIp || "-"}</span>
+              <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">
+                {snap.router.wanProto?.toLowerCase() === "dhcp" && isRfc1918(snap.router.wanIp) ? "WAN (modem side)" : "WAN IPv4"}
+              </span>
+              <span className="u5-mono truncate text-right font-medium text-[var(--u5-ink)]">{snap.router.wanIp || "—"}</span>
+            </div>
+            <div className="flex items-center justify-between gap-3 py-[3px]">
+              <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">Public IP</span>
+              <span className="u5-mono truncate text-right font-medium text-[var(--u5-ink)]">
+                {snap.router.publicIp
+                  ? `${snap.router.publicIp}${snap.router.ispDisplay ? ` ${snap.router.ispDisplay}` : ""}`
+                  : "—"}
+              </span>
             </div>
             <div className="flex items-center justify-between gap-3 py-[3px]">
               <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("IPv6 前缀")}</span>
@@ -342,7 +359,7 @@ export function OverviewWanSection({
             <div className="flex items-center justify-between gap-3 py-[3px]">
               <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("节点版本")}</span>
               <span className="u5-mono truncate text-right font-medium text-[var(--u5-ink)]">
-                {snap.tailscale.version || "-"}
+                {snap.tailscale.version || "—"}
               </span>
             </div>
             <div className="flex items-center justify-between gap-3 py-[3px]">
@@ -457,8 +474,16 @@ export function OverviewWanSection({
           <div className="flex items-center justify-between gap-3 py-[2px]">
             <span className="shrink-0 whitespace-nowrap text-[var(--u5-ink-2)]">{tr("本地存储")}</span>
             <button type="button" onClick={onOpenDrive} className="u5-mono whitespace-nowrap font-medium text-[var(--u5-ink)] hover:text-[var(--u5-blue)]">
-              {nvmeDrive ? `NVMe ${typeof nvmeDrive.tempC === "number" && nvmeDrive.tempC > 0 ? `${Math.round(nvmeDrive.tempC)}°C` : "—"}` : "-"}
-              {sataDrive ? `  SATA ${sataDrive.state === "standby" ? tr("休眠") : typeof sataDrive.tempC === "number" && sataDrive.tempC > 0 ? `${Math.round(sataDrive.tempC)}°C` : "—"}` : ""}
+              {nvmeDrive
+                ? `${nvmeDrive.interface} ${driveTempLabel(nvmeDrive)}`
+                : sataDrive
+                  ? `${sataDrive.interface} ${driveTempLabel(sataDrive)}`
+                  : snap.storage[0]
+                    ? `${snap.storage[0].interface} ${driveTempLabel(snap.storage[0])}`
+                    : "-"}
+              {nvmeDrive && sataDrive
+                ? `  SATA ${sataDrive.state === "standby" ? tr("休眠") : driveTempLabel(sataDrive)}`
+                : ""}
             </button>
           </div>
         </div>

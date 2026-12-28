@@ -92,6 +92,10 @@ type WANHour struct {
 	Samples    int     `json:"samples"`
 	Online     int     `json:"online"`
 	MaxLatency float64 `json:"maxLatency"`
+	// UpBytes/DownBytes accumulate WAN interface traffic for the hour, so the
+	// 24h total works even when no per-connection buckets exist.
+	UpBytes   int64 `json:"upBytes,omitempty"`
+	DownBytes int64 `json:"downBytes,omitempty"`
 }
 
 type ActiveApp struct {
@@ -112,24 +116,36 @@ type TrafficTotals struct {
 }
 
 type SystemTelemetry struct {
-	Host           string               `json:"host"`
-	OSVersion      string               `json:"osVersion"`
-	KernelVersion  string               `json:"kernelVersion"`
-	CPUPct         *float64             `json:"cpuPct"`
-	CPUCores       [4]*float64          `json:"cpuCores"`
-	MemUsedGB      *float64             `json:"memUsedGb"`
-	MemTotalGB     *float64             `json:"memTotalGb"`
-	UptimeSec      int64                `json:"uptimeSec"`
-	TempC          *float64             `json:"tempC"`
-	CPUPowerW      *float64             `json:"cpuPowerW,omitempty"`
-	Load1          *float64             `json:"load1"`
-	LanIP          string               `json:"lanIp,omitempty"`
-	WanIP          string               `json:"wanIp"`
-	WanAddress     *WANAddressSummary   `json:"wanAddress,omitempty"`
-	WanISP         string               `json:"wanIsp,omitempty"`
-	WanASN         string               `json:"wanAsn,omitempty"`
-	WanCarrierID   string               `json:"wanCarrierId,omitempty"`
-	WanOnline      bool                 `json:"wanOnline"`
+	Host          string             `json:"host"`
+	OSVersion     string             `json:"osVersion"`
+	KernelVersion string             `json:"kernelVersion"`
+	CPUPct        *float64           `json:"cpuPct"`
+	CPUCores      [4]*float64        `json:"cpuCores"`
+	MemUsedGB     *float64           `json:"memUsedGb"`
+	MemTotalGB    *float64           `json:"memTotalGb"`
+	UptimeSec     int64              `json:"uptimeSec"`
+	TempC         *float64           `json:"tempC"`
+	CPUPowerW     *float64           `json:"cpuPowerW,omitempty"`
+	Load1         *float64           `json:"load1"`
+	LanIP         string             `json:"lanIp,omitempty"`
+	WanIP         string             `json:"wanIp"`
+	WanAddress    *WANAddressSummary `json:"wanAddress,omitempty"`
+	WanISP        string             `json:"wanIsp,omitempty"`
+	WanASN        string             `json:"wanAsn,omitempty"`
+	WanCarrierID  string             `json:"wanCarrierId,omitempty"`
+	WanOnline     bool               `json:"wanOnline"`
+	// PublicIP is the internet-facing address discovered by an external probe
+	// from the gateway. WanIP above is only the WAN interface address and is
+	// often modem-private (CGNAT); the two must never be confused.
+	PublicIP   string `json:"publicIp,omitempty"`
+	PublicIPAt int64  `json:"publicIpAt,omitempty"`
+	// WanProto is the gateway's real WAN protocol (dhcp/pppoe/static/...),
+	// read from its configuration; never assume pppoe.
+	WanProto string `json:"wanProto,omitempty"`
+	// Temps lists every named temperature sensor the host exposes (thermal
+	// zones and hwmon inputs). Sensors that do not exist are absent, never
+	// fabricated.
+	Temps          []NamedTemp          `json:"temps,omitempty"`
 	WanLatencyMs   *float64             `json:"wanLatencyMs"`       // to a public host
 	WanHopMs       *float64             `json:"wanHopMs,omitempty"` // to the carrier gateway
 	ConntrackCount *int                 `json:"conntrackCount"`
@@ -138,8 +154,18 @@ type SystemTelemetry struct {
 	HardwareIO     *HardwareIOTelemetry `json:"hardwareIo,omitempty"`
 }
 
+// NamedTemp is one named temperature sensor: a thermal zone type or an hwmon
+// input name, with its reading in degrees Celsius.
+type NamedTemp struct {
+	Name  string  `json:"name"`
+	TempC float64 `json:"tempC"`
+}
+
 type PortTelemetry struct {
-	ID         string   `json:"id"`
+	ID string `json:"id"`
+	// Host distinguishes same-named ports across a split topology: "gateway"
+	// (remote chassis), "appHost" (local host); absent in single-host mode.
+	Host       string   `json:"host,omitempty"`
 	Role       string   `json:"role,omitempty"` // "wan" for the uplink port, "lan" otherwise
 	Status     string   `json:"status"`
 	SpeedMbps  *int     `json:"speedMbps"`
@@ -151,19 +177,24 @@ type PortTelemetry struct {
 }
 
 type DiskTelemetry struct {
-	ID         string   `json:"id"`
-	Name       string   `json:"name"`
-	Model      string   `json:"model"`
-	Mount      string   `json:"mount"`
-	Device     string   `json:"device"`
-	Filesystem string   `json:"filesystem"`
-	Role       string   `json:"role"`
-	UsedGB     float64  `json:"usedGb"`
-	TotalGB    float64  `json:"totalGb"`
-	TempC      float64  `json:"tempC"`
-	ReadMBs    *float64 `json:"readMBs,omitempty"` // nil until measured
-	WriteMBs   *float64 `json:"writeMBs,omitempty"`
-	State      string   `json:"state"`
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	Model      string `json:"model"`
+	Mount      string `json:"mount"`
+	Device     string `json:"device"`
+	Filesystem string `json:"filesystem"`
+	// MediaType classifies the physical media ("flash", "nvme", "disk"); empty
+	// when unknown. SmartSupported says whether SMART health is readable at
+	// all; flash media has no SMART attributes.
+	MediaType      string   `json:"mediaType,omitempty"`
+	SmartSupported bool     `json:"smartSupported"`
+	Role           string   `json:"role"`
+	UsedGB         float64  `json:"usedGb"`
+	TotalGB        float64  `json:"totalGb"`
+	TempC          float64  `json:"tempC"`
+	ReadMBs        *float64 `json:"readMBs,omitempty"` // nil until measured
+	WriteMBs       *float64 `json:"writeMBs,omitempty"`
+	State          string   `json:"state"`
 }
 
 type ClientTelemetry struct {
@@ -243,24 +274,29 @@ type MihomoRuleProvider struct {
 }
 
 type MihomoTelemetry struct {
-	ProxyRatePending bool                       `json:"proxyRatePending,omitempty"`
-	ProxyRates       []RateSample               `json:"proxyRates"`
-	Rates            []RateSample               `json:"rates"`
-	Selections       map[string]string          `json:"selections,omitempty"`
-	MemorySource     string                     `json:"memorySource,omitempty"`
-	Online           bool                       `json:"online"`
-	Version          string                     `json:"version"`
-	Mode             string                     `json:"mode"`
-	MemoryMB         float64                    `json:"memoryMb"`
-	Connections      int                        `json:"connections"`
-	ProxyTrafficGB   float64                    `json:"proxyTrafficGb"`
-	DirectTrafficGB  float64                    `json:"directTrafficGb"`
-	ProxyRateMbps    float64                    `json:"proxyRateMbps"`
-	DirectRateMbps   float64                    `json:"directRateMbps"`
-	Proxies          map[string]json.RawMessage `json:"proxies,omitempty"`
-	Flows            []MihomoFlow               `json:"flows,omitempty"`
-	DomainStats      []MihomoDomainStat         `json:"domainStats,omitempty"`
-	RuleProviders    []MihomoRuleProvider       `json:"ruleProviders,omitempty"`
+	ProxyRatePending bool              `json:"proxyRatePending,omitempty"`
+	ProxyRates       []RateSample      `json:"proxyRates"`
+	Rates            []RateSample      `json:"rates"`
+	Selections       map[string]string `json:"selections,omitempty"`
+	MemorySource     string            `json:"memorySource,omitempty"`
+	Online           bool              `json:"online"`
+	// Deployed is true when a proxy core actually exists in this topology
+	// (controller answered, local init script or binary, or a gateway init
+	// script). false means "not deployed", which the UI must show instead of
+	// implying a stopped service.
+	Deployed        bool                       `json:"deployed"`
+	Version         string                     `json:"version"`
+	Mode            string                     `json:"mode"`
+	MemoryMB        float64                    `json:"memoryMb"`
+	Connections     int                        `json:"connections"`
+	ProxyTrafficGB  float64                    `json:"proxyTrafficGb"`
+	DirectTrafficGB float64                    `json:"directTrafficGb"`
+	ProxyRateMbps   float64                    `json:"proxyRateMbps"`
+	DirectRateMbps  float64                    `json:"directRateMbps"`
+	Proxies         map[string]json.RawMessage `json:"proxies,omitempty"`
+	Flows           []MihomoFlow               `json:"flows,omitempty"`
+	DomainStats     []MihomoDomainStat         `json:"domainStats,omitempty"`
+	RuleProviders   []MihomoRuleProvider       `json:"ruleProviders,omitempty"`
 }
 
 type TailscaleTelemetry struct {

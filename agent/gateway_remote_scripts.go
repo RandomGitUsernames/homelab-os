@@ -24,8 +24,13 @@ func gatewayFastScript(site *config.SiteConfig) string {
 	b.WriteString("  [ -r \"$h/temp1_input\" ] || continue\n")
 	b.WriteString("  echo \"$(cat \"$h/name\" 2>/dev/null)|$(cat \"$h/temp1_input\" 2>/dev/null)\"\n")
 	b.WriteString("done\n")
+	b.WriteString("for z in /sys/class/thermal/thermal_zone*; do\n")
+	b.WriteString("  [ -r \"$z/temp\" ] || continue\n")
+	b.WriteString("  echo \"$(cat \"$z/type\" 2>/dev/null)|$(cat \"$z/temp\" 2>/dev/null)\"\n")
+	b.WriteString("done\n")
 	b.WriteString("echo \"===WANIP===\"\n")
 	b.WriteString("ip -4 -o addr show dev " + shellQuote(wanIf) + " 2>/dev/null\n")
+	b.WriteString("echo \"PROTO|$(uci -q get network.wan.proto 2>/dev/null)\"\n")
 	b.WriteString("echo \"===PORTS===\"\n")
 	b.WriteString("for i in " + strings.Join(site.GatewayPortInterfaces(), " ") + "; do\n")
 	b.WriteString("  b=/sys/class/net/$i\n")
@@ -39,6 +44,11 @@ func gatewayFastScript(site *config.SiteConfig) string {
 	b.WriteString("echo \"===CT===\"\n")
 	b.WriteString("wc -l < /proc/net/nf_conntrack 2>/dev/null\n")
 	b.WriteString("grep -o 'src=[0-9.]*' /proc/net/nf_conntrack 2>/dev/null | sort | uniq -c\n")
+	b.WriteString("echo \"===TS===\"\n")
+	// 64 KiB covers large tailnets; a truncated JSON degrades to "unknown"
+	// rather than a wrong status. The trailing echo restores the line break
+	// tr -d '\n' removed, so the next section marker stays on its own line.
+	b.WriteString("tailscale status --json 2>/dev/null | tr -d '\\n' | head -c 65536; echo\n")
 	b.WriteString("echo \"===UBUS===\"\n")
 	b.WriteString("ubus call network.interface dump 2>/dev/null\n")
 	b.WriteString("echo \"===WLAN===\"\n")

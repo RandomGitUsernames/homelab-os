@@ -7,6 +7,7 @@ import (
 
 type (
 	SystemTelemetry      = model.SystemTelemetry
+	NamedTemp            = model.NamedTemp
 	PortTelemetry        = model.PortTelemetry
 	DiskTelemetry        = model.DiskTelemetry
 	ClientTelemetry      = model.ClientTelemetry

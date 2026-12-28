@@ -203,6 +203,8 @@ export interface HardwareIOTelemetry {
 export interface EthernetPort {
   ratesValid?: boolean;
   id: string;
+  /** Split-gateway mode: which router owns this port. Absent on single-router topologies. */
+  host?: "gateway" | "appHost";
   role: "WAN1" | "WAN2" | "LAN" | "MGMT";
   label: string;
   connectedTo?: string;
@@ -352,7 +354,11 @@ export interface StorageDrive {
   name: string;
   model: string;
   busType: "Built-in" | "External";
-  interface: "M.2 NVMe" | "Internal SATA 3.0" | "USB 3.0 (nofail)";
+  interface: "M.2 NVMe" | "Internal SATA 3.0" | "USB 3.0 (nofail)" | "SPI NAND flash (ubifs)";
+  /** Physical media reported by the agent; absent when the backend predates the field. */
+  mediaType?: "nvme" | "sata" | "flash" | "unknown";
+  /** False when the device exposes no SMART interface (e.g. SPI NAND). */
+  smartSupported?: boolean;
   mountPoint: string;
   filesystem: string;
   role: string;
@@ -445,7 +451,8 @@ export interface NetworkSnapshot {
     gatewayIp?: string;
     uptimeSec?: number;
     cpuLoadPct?: number;
-    cpuCores?: [number, number, number, number];
+    /** Per-core load samples; length follows the real core count (ARM SoCs vary). */
+    cpuCores?: number[];
     load1?: number;
     conntrackCount?: number;
     memUsedGb?: number;
@@ -457,6 +464,14 @@ export interface NetworkSnapshot {
     cpuPowerW?: number;
     powerWatts?: number;
     wanActive: "WAN1" | "WAN2";
+    /** Carrier-assigned public address; absent until the gateway reports one. */
+    publicIp?: string;
+    /** Unix seconds when publicIp was last learned. */
+    publicIpAt?: number;
+    /** WAN acquisition protocol as reported by the gateway, e.g. "dhcp". */
+    wanProto?: string;
+    /** Named thermal sensors beyond the primary CPU temperature. */
+    temps?: Array<{ name: string; tempC: number }>;
     wanIp?: string;
     wanAddress?: {
       ipv6Prefix?: string;
@@ -485,6 +500,8 @@ export interface NetworkSnapshot {
     proxyRatePending?: boolean;
     path: string[];
     memorySource?: string;
+    /** False when the proxy core is not installed anywhere in the topology. */
+    deployed?: boolean;
     online: boolean;
     version: string;
     mode: MihomoMode;

@@ -108,10 +108,10 @@ test("mobile hardware specs stack each label above its full value with the origi
   const html = render(HardwareRadioV5, { snap, subTab: "ports" });
   const specs = html.split("平台规格、内置存储与接口状态")[1].split("</dl>")[0];
   assert.match(specs, /<dl class="[^"]*grid-cols-1[^"]*text-\[(?:12px|(?:length:)?var\(--u5-fs-sm\))\].*grid-cols-2/);
-  assert.equal(specs.match(/flex-col[^"]*md:flex-row/g)?.length, 4);
-  for (const label of ["处理器", "温控芯片", "网卡阵列", "温控阈值"]) assert.ok(specs.includes(">" + label + "</dt>"));
-  assert.equal(specs.match(/<dt class="[^"]*text-\[var\(--u5-ink-3\)\]"/g)?.length, 4);
-  assert.equal(specs.match(/<dd class="u5-mono font-medium text-\[var\(--u5-ink\)\]/g)?.length, 4);
+  assert.equal(specs.match(/flex-col[^"]*md:flex-row/g)?.length, 3);
+  for (const label of ["处理器", "温控芯片", "温控阈值"]) assert.ok(specs.includes(">" + label + "</dt>"));
+  assert.equal(specs.match(/<dt class="[^"]*text-\[var\(--u5-ink-3\)\]"/g)?.length, 3);
+  assert.equal(specs.match(/<dd class="u5-mono font-medium text-\[var\(--u5-ink\)\]/g)?.length, 3);
   assert.doesNotMatch(specs, / truncate|line-clamp/);
   assert.ok(specs.includes(snap.router.cpuModel));
 });

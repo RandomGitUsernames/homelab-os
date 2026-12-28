@@ -16,7 +16,7 @@ import (
 	"homelab-agent/internal/traffic"
 )
 
-const defaultConntrackPath, wanJournalName, dnsStreamCapacity, dnsStreamLease, dnsStreamPerSecond, dnsStreamPageLimit, dnsGapCapacity, healthMinuteCap, healthHourCap, healthPingInterval, healthPingFresh, githubProbeTargetURL, pingOK, pingTimeout, pingUnavailable, pingUnparsed = gw.DefaultConntrackPath, gw.WANJournalName, gw.DNSStreamCapacity, gw.DNSStreamLease, gw.DNSStreamPerSecond, gw.DNSStreamPageLimit, gw.DNSGapCapacity, gw.HealthMinuteCap, gw.HealthHourCap, gw.HealthPingInterval, gw.HealthPingFresh, gw.GitHubProbeTargetURL, gw.PingOK, gw.PingTimeout, gw.PingUnavailable, gw.PingUnparsed
+const defaultConntrackPath, wanJournalName, dnsStreamCapacity, dnsStreamLease, dnsStreamPerSecond, dnsStreamPageLimit, dnsGapCapacity, healthMinuteCap, healthHourCap, healthPingInterval, healthPingFresh, githubProbeTargetURL, pingOK, pingOKDirect, pingTimeout, pingUnavailable, pingUnparsed = gw.DefaultConntrackPath, gw.WANJournalName, gw.DNSStreamCapacity, gw.DNSStreamLease, gw.DNSStreamPerSecond, gw.DNSStreamPageLimit, gw.DNSGapCapacity, gw.HealthMinuteCap, gw.HealthHourCap, gw.HealthPingInterval, gw.HealthPingFresh, gw.GitHubProbeTargetURL, gw.PingOK, gw.PingOKDirect, gw.PingTimeout, gw.PingUnavailable, gw.PingUnparsed
 
 var canonicalIPString, expandProtoSet, kernelEntry, kernelExposure, classifyPing, healthWindow, readRuntimeLeases, upnpMu, probeEvents, runWANWorker, runProxyWorker, newWANClient, selectFallbackWANServers = gw.CanonicalIPString, gw.ExpandProtoSet, gw.KernelEntry, gw.KernelExposure, gw.ClassifyPing, gw.HealthWindow, gw.ReadRuntimeLeases, &gw.UPnPMu, gw.ProbeEvents, gw.RunWANWorker, gw.RunProxyWorker, gw.NewWANClient, gw.SelectFallbackWANServers
 var wanSpeedSampler, measureWAN, readWANEvents, readNikkiCustomRulesWithVersion, renderNikkiRules, readNikkiMixedProxyURL, diagDomainRe, matchDiagConns, diagSourceIPs = gw.WANSpeedSampler, gw.MeasureWAN, gw.ReadWANEvents, gw.ReadNikkiCustomRulesWithVersion, gw.RenderNikkiRules, gw.ReadNikkiMixedProxyURL, gw.DiagDomainRe, gw.MatchDiagConns, gw.DiagSourceIPs
@@ -255,7 +255,20 @@ func (g gatewayBridge) healthSampler(h *HealthHistory) {
 	})
 }
 func (g gatewayBridge) probeHealthTarget(c context.Context, h string) (float64, string) {
-	return gw.ProbeHealthTarget(c, h, g.a.siteConfig().LatencyProxyGroups(), g.a != nil && strings.TrimSpace(g.a.life.cfg.MihomoURL) != "" && g.a.life.httpClient != nil, opsBridge(g).mihomoReqCtx)
+	ready := g.a != nil && strings.TrimSpace(g.a.life.cfg.MihomoURL) != "" && g.a.life.httpClient != nil
+	if ready && g.a.sub.traffic != nil {
+		// A configured controller that is not answering cannot proxy the probe.
+		// Measuring GitHub directly is honest; reporting "unavailable" hides a
+		// line that is actually working.
+		online := false
+		if sum := g.a.sub.traffic.LatestSummary(); sum != nil {
+			online = sum.Online
+		}
+		if !online {
+			ready = false
+		}
+	}
+	return gw.ProbeHealthTarget(c, h, g.a.siteConfig().LatencyProxyGroups(), ready, opsBridge(g).mihomoReqCtx)
 }
 func (g gatewayBridge) watchWANAddresses()          { g.a.gwEnv().WatchWAN(g.a.life.ctx) }
 func (g gatewayBridge) auditWAN(e wanTimelineEvent) { gw.AuditWAN(e, g.a.recordAudit) }

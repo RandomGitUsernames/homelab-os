@@ -218,8 +218,10 @@ export function OverviewV5(props: OverviewV5Props) {
     [onlineClients, clientVolume],
   );
 
-  const nvmeDrive = snap.storage.find((d) => d.interface.includes("NVMe")) ?? snap.storage[0];
-  const sataDrive = snap.storage.find((d) => d.interface.includes("SATA")) ?? snap.storage[1];
+  // Only real NVMe/SATA devices count: falling back to the first storage entry
+  // would label flash storage as NVMe on devices without an M.2 slot.
+  const nvmeDrive = snap.storage.find((d) => d.interface.includes("NVMe"));
+  const sataDrive = snap.storage.find((d) => d.interface.includes("SATA"));
   const usLatency = snap.usNodes[0]?.latencyMs;
   const measured = useMemo(
     () => bandClients.filter((c) => typeof c.signalDbm === "number" && c.signalDbm < 0),

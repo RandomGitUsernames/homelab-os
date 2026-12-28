@@ -485,6 +485,7 @@ export function SpeedHeroSection({
   selectedProxyNode,
   onSelectProxyNode,
   onStart,
+  startDisabled,
   onStop,
 }: {
   mode: SpeedMode;
@@ -507,6 +508,8 @@ export function SpeedHeroSection({
   selectedProxyNode: string;
   onSelectProxyNode: (next: string) => void;
   onStart: () => void;
+  /** True when the current mode cannot run at all (e.g. proxy core not deployed). */
+  startDisabled?: boolean;
   onStop: () => void;
   onReset?: () => void;
 }) {
@@ -623,8 +626,9 @@ export function SpeedHeroSection({
           <button
             type="button"
             onClick={onStart}
+            disabled={startDisabled}
             aria-label={tr("开始测速")}
-            className="u5-go-ring h-[168px] w-[168px] sm:h-[184px] sm:w-[184px]"
+            className={`u5-go-ring h-[168px] w-[168px] sm:h-[184px] sm:w-[184px] ${startDisabled ? "cursor-not-allowed opacity-40" : ""}`}
           >
             <span className="text-[length:var(--u5-fs-hero)] font-semibold leading-none tracking-[0.06em] text-[var(--u5-ink)] sm:text-[length:var(--u5-fs-hero-lg)]">
               GO

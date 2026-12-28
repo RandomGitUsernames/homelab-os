@@ -14,6 +14,14 @@ import (
 )
 
 func readTailscaleLive() TailscaleTelemetry {
+	// Split deployment: Tailscale runs on the gateway, not on the app host.
+	if splitGateway() {
+		if d := remoteFreshFast(15 * time.Second); d != nil && d.tsOK {
+			if ts := parseTailscaleJSON([]byte(d.tsJSON)); ts.Version != "" || ts.Online || ts.IP != "" {
+				return ts
+			}
+		}
+	}
 	out := TailscaleTelemetry{}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -21,6 +29,11 @@ func readTailscaleLive() TailscaleTelemetry {
 	if err != nil {
 		return out
 	}
+	return parseTailscaleJSON(raw)
+}
+
+func parseTailscaleJSON(raw []byte) TailscaleTelemetry {
+	out := TailscaleTelemetry{}
 	var parsed struct {
 		Version      string `json:"Version"`
 		BackendState string `json:"BackendState"`
@@ -328,4 +341,31 @@ func (a *Agent) fetchDockerStats() map[string]dockerStatSample {
 	a.cache.mu.Unlock()
 	(dockerBridge{a}).observeDockerStats(res)
 	return res
+}
+
+// proxyCoreDeployed reports whether a Mihomo/Nikki/Clash proxy core actually
+// exists in this topology: the controller answered, an init script or binary
+// exists locally, or the remote gateway has an init script for one. When this
+// is false the proxy views can honestly say "not deployed" instead of
+// implying a stopped service.
+func (a *Agent) proxyCoreDeployed(controllerOnline bool) bool {
+	if controllerOnline {
+		return true
+	}
+	for _, name := range []string{"nikki", "mihomo", "clash"} {
+		if _, err := os.Stat("/etc/init.d/" + name); err == nil {
+			return true
+		}
+		if _, err := exec.LookPath(name); err == nil {
+			return true
+		}
+	}
+	if d := remoteMiscCached(); d != nil && d.svcOK {
+		for _, svc := range d.svc {
+			if svc.id == "nikki" || svc.id == "mihomo" || svc.id == "clash" {
+				return true
+			}
+		}
+	}
+	return false
 }

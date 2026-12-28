@@ -328,7 +328,7 @@ function ClientMobileRow({
   );
 }
 
-type ClientScope = "all" | "online" | "5g" | "2.4g" | "wired" | "managed";
+type ClientScope = "all" | "online" | "5g" | "6g" | "2.4g" | "wired" | "managed";
 
 export function ClientListView({
   snap,
@@ -347,11 +347,12 @@ export function ClientListView({
   const counts = useMemo(() => {
     const all = snap.clients.length;
     const online = snap.clients.filter((c) => c.online).length;
-    const g5 = snap.clients.filter((c) => c.online && (c.band === "5g" || c.band === "6g")).length;
+    const g5 = snap.clients.filter((c) => c.online && c.band === "5g").length;
+    const g6 = snap.clients.filter((c) => c.online && c.band === "6g").length;
     const g24 = snap.clients.filter((c) => c.online && (c.band === "2.4g" || c.band === "iot")).length;
     const wired = snap.clients.filter((c) => c.online && c.band === "wired").length;
     const managed = snap.clients.filter(managedClient).length;
-    return { all, online, g5, g24, wired, managed };
+    return { all, online, g5, g6, g24, wired, managed };
   }, [snap.clients, managedClient]);
 
   const filtered = useMemo(() => {
@@ -359,7 +360,8 @@ export function ClientListView({
     return snap.clients
       .filter((c) => {
         if (scope === "online" && !c.online) return false;
-        if (scope === "5g" && c.band !== "5g" && c.band !== "6g") return false;
+        if (scope === "5g" && c.band !== "5g") return false;
+        if (scope === "6g" && c.band !== "6g") return false;
         if (scope === "2.4g" && c.band !== "2.4g" && c.band !== "iot") return false;
         if (scope === "wired" && c.band !== "wired") return false;
         if (scope === "managed" && !managedClient(c)) return false;
@@ -455,6 +457,7 @@ export function ClientListView({
             { id: "all", label: tr("全部 ({0})", counts.all) },
             { id: "online", label: tr("在线 ({0})", counts.online) },
             { id: "5g", label: `5G (${counts.g5})` },
+            ...(counts.g6 > 0 ? [{ id: "6g" as const, label: `6G (${counts.g6})` }] : []),
             { id: "wired", label: tr("有线 ({0})", counts.wired) },
           ]}
         />
@@ -469,6 +472,7 @@ export function ClientListView({
               { id: "all", label: tr("全部 {0}", counts.all) },
               { id: "online", label: tr("在线 {0}", counts.online) },
               { id: "5g", label: `5G ${counts.g5}` },
+              ...(counts.g6 > 0 ? [{ id: "6g" as const, label: `6G ${counts.g6}` }] : []),
               { id: "2.4g", label: `2.4G ${counts.g24}` },
               { id: "wired", label: tr("有线 {0}", counts.wired) },
               { id: "managed", label: tr("已管控 {0}", counts.managed) },

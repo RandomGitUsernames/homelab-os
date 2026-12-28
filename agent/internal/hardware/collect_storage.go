@@ -4,9 +4,11 @@ import (
 	"context"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -14,6 +16,36 @@ import (
 	"homelab-agent/internal/model"
 	"homelab-agent/internal/sysx"
 )
+
+// mediaTypeForDevice classifies the physical media behind a block device so
+// the UI can stop calling flash storage an "NVMe SSD". Empty when unknown.
+func mediaTypeForDevice(dev string) string {
+	base := strings.ToLower(config.BlockBaseName(dev))
+	switch {
+	case strings.HasPrefix(base, "ubi"), strings.HasPrefix(base, "nand"),
+		strings.HasPrefix(base, "mmcblk"), strings.HasPrefix(base, "mtd"):
+		return "flash"
+	case strings.HasPrefix(base, "nvme"):
+		return "nvme"
+	case strings.HasPrefix(base, "sd"), strings.HasPrefix(base, "vd"),
+		strings.HasPrefix(base, "xvd"), strings.HasPrefix(base, "hd"):
+		return "disk"
+	}
+	return ""
+}
+
+// smartctlAvailable reports whether SMART tooling exists on this host.
+var smartctlAvailable = sync.OnceValue(func() bool {
+	_, err := exec.LookPath("smartctl")
+	return err == nil
+})
+
+// smartSupportedFor reports whether SMART health can actually be read for this
+// device: flash media has no SMART attributes, and reading any device requires
+// smartctl. Both conditions are checked, never assumed.
+func smartSupportedFor(dev string) bool {
+	return mediaTypeForDevice(dev) != "flash" && smartctlAvailable()
+}
 
 // DiskIOSample stores one /proc/diskstats sector counter snapshot.
 type DiskIOSample struct {
@@ -202,8 +234,14 @@ func buildDiskTargets(site *config.SiteConfig, nvmeTemp, sataTemp float64, sataS
 	ovlDev := site.OverlayBlockDevice()
 	priBase := config.BlockBaseName(priDev)
 	secBase := config.BlockBaseName(secDev)
-	nvmeModel := readBlockModel(priBase, "NVMe SSD")
-	sataModel := readBlockModel(secBase, "SATA Drive")
+	// Read real model strings from sysfs; an unreadable model stays empty
+	// rather than defaulting to a fabricated "NVMe SSD"/"SATA Drive" identity.
+	nvmeModel := readBlockModel(priBase, "")
+	sataModel := readBlockModel(secBase, "")
+	ovlModel := readBlockModel(config.BlockBaseName(ovlDev), "")
+	if mediaTypeForDevice(ovlDev) == "flash" {
+		ovlModel = "" // flash controllers expose no meaningful model string
+	}
 
 	var targets []diskTargetSpec
 	if priMount != "" {
@@ -222,7 +260,7 @@ func buildDiskTargets(site *config.SiteConfig, nvmeTemp, sataTemp float64, sataS
 	}
 	if ovlMount != "" {
 		targets = append(targets, diskTargetSpec{
-			id: "nvme-overlay", name: stringOrDefault(site.StorageMounts.OverlayLabel, "System overlay"), model: nvmeModel,
+			id: "nvme-overlay", name: stringOrDefault(site.StorageMounts.OverlayLabel, "System overlay"), model: ovlModel,
 			mount: ovlMount, dev: ovlDev, fs: stringOrDefault(site.StorageMounts.OverlayFS, "ext4"),
 			role: site.StorageMounts.OverlayRole, tempC: nvmeTemp, state: "active",
 		})
@@ -282,19 +320,21 @@ func ReadDisks(site *config.SiteConfig, sataState string, sataLastIO time.Time, 
 			readMBs, writeMBs = &r.ReadMBs, &r.WriteMBs
 		}
 		disks = append(disks, model.DiskTelemetry{
-			ID:         t.id,
-			Name:       t.name,
-			Model:      t.model,
-			Mount:      t.mount,
-			Device:     t.dev,
-			Filesystem: t.fs,
-			Role:       t.role,
-			TotalGB:    sysx.Round1(totalBytes / (1024 * 1024 * 1024)),
-			UsedGB:     sysx.Round1(usedBytes / (1024 * 1024 * 1024)),
-			TempC:      t.tempC,
-			ReadMBs:    readMBs,
-			WriteMBs:   writeMBs,
-			State:      t.state,
+			ID:             t.id,
+			Name:           t.name,
+			Model:          t.model,
+			Mount:          t.mount,
+			Device:         t.dev,
+			Filesystem:     t.fs,
+			MediaType:      mediaTypeForDevice(t.dev),
+			SmartSupported: smartSupportedFor(t.dev),
+			Role:           t.role,
+			TotalGB:        sysx.Round1(totalBytes / (1024 * 1024 * 1024)),
+			UsedGB:         sysx.Round1(usedBytes / (1024 * 1024 * 1024)),
+			TempC:          t.tempC,
+			ReadMBs:        readMBs,
+			WriteMBs:       writeMBs,
+			State:          t.state,
 		})
 	}
 	return disks

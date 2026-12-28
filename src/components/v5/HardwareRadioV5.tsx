@@ -99,7 +99,7 @@ export function HardwareRadioV5({
     return { ...portDirections(activePort.role, rx, tx), labels, hasHistory: true };
   }, [portSeries, activePort, portStepSec]);
 
-  const nvmeDrive = snap.storage.find((d) => d.interface.toLowerCase().includes("nvme")) || snap.storage[0];
+  const nvmeDrive = snap.storage.find((d) => d.interface.toLowerCase().includes("nvme"));
   const fan = snap.router.fan;
 
   const mobileHeader = compact && (

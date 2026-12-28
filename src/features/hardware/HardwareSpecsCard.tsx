@@ -74,15 +74,15 @@ export function HardwareSpecsCard({
     ...(io?.usb3Slots ?? []).map((s) => ({
       label: s.portLabel,
       active: s.state === "connected",
-      detail: usbDevByPort.get(s.portLabel) || (s.state === "connected" ? tr("已接入") : tr("空闲")),
+      detail: usbDevByPort.get(s.portLabel) || (s.state === "connected" ? tr("已接入") : s.state === "empty" ? tr("空闲") : "—"),
     })),
     ...(io?.usb2Slots ?? []).map((s) => ({
       label: s.portLabel,
       active: s.state === "connected",
-      detail: usbDevByPort.get(s.portLabel) || (s.state === "connected" ? tr("已接入") : tr("空闲")),
+      detail: usbDevByPort.get(s.portLabel) || (s.state === "connected" ? tr("已接入") : s.state === "empty" ? tr("空闲") : "—"),
     })),
-    { label: "HDMI", active: io?.hdmi === "connected", detail: io?.hdmi === "connected" ? tr("已连接") : tr("未接显示器") },
-    { label: "DisplayPort", active: io?.dp === "connected", detail: io?.dp === "connected" ? tr("已连接") : tr("未接显示器") },
+    { label: "HDMI", active: io?.hdmi === "connected", detail: io?.hdmi === "connected" ? tr("已连接") : io?.hdmi === "disconnected" ? tr("未接显示器") : "—" },
+    { label: "DisplayPort", active: io?.dp === "connected", detail: io?.dp === "connected" ? tr("已连接") : io?.dp === "disconnected" ? tr("未接显示器") : "—" },
     {
       label: `Console (${io?.console || "ttyS0"})`,
       active: Boolean(io?.consoleActive),
@@ -178,10 +178,9 @@ export function HardwareSpecsCard({
 
         <dl className="grid grid-cols-1 gap-x-3 gap-y-2 text-[length:var(--u5-fs-sm)] min-[380px]:grid-cols-2 md:gap-x-6">
           {[
-            [tr("处理器"), snap.router.cpuModel],
-            [tr("温控芯片"), fan?.chip || "ITE IT8784E"],
-            [tr("网卡阵列"), "Intel I226-V × 6"],
-            [tr("温控阈值"), fan ? tr("{0}°C 起转 / {1}°C 满速", fan.autoStartC, fan.autoFullC) : "40°C / 75°C"],
+            [tr("处理器"), snap.router.cpuModel || "—"],
+            [tr("温控芯片"), fan?.chip || "—"],
+            [tr("温控阈值"), fan ? tr("{0}°C 起转 / {1}°C 满速", fan.autoStartC, fan.autoFullC) : "—"],
           ].map(([label, value]) => (
             <div key={label} className="flex min-w-0 flex-col gap-1 border-b border-[var(--u5-hairline)] py-1.5 md:flex-row md:items-center md:justify-between md:gap-2">
               <dt className="shrink-0 text-[var(--u5-ink-3)]">{label}</dt>

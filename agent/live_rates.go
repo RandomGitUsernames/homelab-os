@@ -95,7 +95,7 @@ func sanitizeWANHours(hours []WANHour, nowMs int64) []WANHour {
 		if h.Hour <= curHour-24 || h.Hour > curHour || h.Hour <= lastHour {
 			continue
 		}
-		if h.Samples <= 0 || h.Online < 0 || h.Online > h.Samples || h.MaxLatency < 0 {
+		if h.Samples <= 0 || h.Online < 0 || h.Online > h.Samples || h.MaxLatency < 0 || h.UpBytes < 0 || h.DownBytes < 0 {
 			continue
 		}
 		out = append(out, h)
@@ -204,6 +204,33 @@ func (tc *TrafficCollector) totals24h(now time.Time) *trafficTotals {
 
 type WANHour = model.WANHour
 
+// wanTotals24h sums WAN interface byte totals from the hourly health log. It
+// backs the 24h header when no per-connection buckets carry traffic (no proxy
+// core reports them), so the dashboard shows real WAN usage instead of zero.
+func (a *Agent) wanTotals24h(now time.Time) *trafficTotals {
+	cutoffHour := now.Truncate(time.Minute).Add(-24*time.Hour).Unix() / 3600
+	a.rates.mu.Lock()
+	defer a.rates.mu.Unlock()
+	var up, down uint64
+	seen := false
+	for _, h := range a.rates.wanHours {
+		if h.Hour < cutoffHour {
+			continue
+		}
+		seen = true
+		if h.UpBytes > 0 {
+			up += uint64(h.UpBytes)
+		}
+		if h.DownBytes > 0 {
+			down += uint64(h.DownBytes)
+		}
+	}
+	if !seen || (up == 0 && down == 0) {
+		return nil
+	}
+	return &trafficTotals{Total: up + down}
+}
+
 func (a *Agent) recordWAN(t int64, sys SystemTelemetry) []WANHour {
 	if !a.rates.wanProbeAt.IsZero() && a.rates.wanProbeOnline != sys.WanOnline {
 		label := "WAN disconnected"
@@ -234,6 +261,12 @@ func (a *Agent) recordWAN(t int64, sys SystemTelemetry) []WANHour {
 	if sys.WanLatencyMs != nil {
 		h.MaxLatency = maxFloat(h.MaxLatency, *sys.WanLatencyMs)
 	}
+	// Fold the WAN interface byte deltas collected by the port sampler into
+	// the current hour, so the 24h total works even without per-connection
+	// buckets. Called with rates.mu held by the WAN probe.
+	h.UpBytes += int64(a.rates.wanHourUpAcc)
+	h.DownBytes += int64(a.rates.wanHourDownAcc)
+	a.rates.wanHourUpAcc, a.rates.wanHourDownAcc = 0, 0
 	// Persist on hour rollover or roughly every 5 minutes (20 x 15s samples) so restarts/reboots never lose 24h health
 	if rolled || h.Samples == 1 || h.Samples%20 == 0 {
 		snapshot := append([]WANHour(nil), a.rates.wanHours...)

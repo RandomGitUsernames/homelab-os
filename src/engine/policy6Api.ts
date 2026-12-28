@@ -15,6 +15,8 @@ export interface PingProbeItem {
   latencyMs?: number;
   lost?: boolean;
   state?: string;
+  /** "direct" when measured without the proxy (proxy controller unavailable). */
+  source?: "direct";
 }
 
 export interface DevicePolicyRecord {
