@@ -1,5 +1,5 @@
 {
-  "_readme": "Sanitized template for the split-gateway HomeLab OS deployment. Copy to agent/site.json (and /overlay/apps/hl-home/site.json on the router) and replace every placeholder: MACs (02:00:00:.. are locally-administered examples), IPs (192.168.1.x), SSIDs, radio ifnames (wl0.x-ap0 / phy0.x-ap0 depend on your Wi-Fi chip), SSH key path, and storageMounts. The '_readme' key is ignored by the loader. See README.openwrt-arm64.md.",
+  "_readme": "Sanitized template for the split-gateway OpenWrt ARM64 deployment. Copy to agent/site.json (and /overlay/apps/hl-home/site.json on the router), then replace every placeholder: MACs (02:00:00:.. are locally-administered examples), IPs (192.168.1.x), SSIDs, radio ifnames (wl0.x-ap0 / phy0.x-ap0 depend on your Wi-Fi chip), SSH key path, and storageMounts. The '_readme' key is ignored by the loader. See README.openwrt-arm64.md.",
   "hostName": "OpenWrt-Gateway",
   "routerLabel": "Main Router",
   "gatewayIp": "192.168.1.1",
@@ -40,13 +40,13 @@
       "name": "Gateway Radios",
       "model": "Gateway built-in Wi-Fi",
       "ip": "192.168.1.1",
-      "mac": "02:00:00:00:00:01",
+      "mac": "02:00:00:00:01:01",
       "isMesh": false,
       "location": "Gateway",
       "sshHost": "192.168.1.1",
       "sshUser": "root",
       "sshKeyPath": "/root/.ssh/id_ed25519",
-      "radioMacPrefix": "00:00:01",
+      "radioMacPrefix": ":00:00:01:",
       "uplinkNode": "router",
       "uplinkBand": "wired",
       "uplinkSsid": "wan",
@@ -62,10 +62,10 @@
       "name": "App Host",
       "model": "App host built-in Wi-Fi",
       "ip": "192.168.1.2",
-      "mac": "02:00:00:00:00:02",
+      "mac": "02:00:00:00:01:02",
       "isMesh": false,
       "location": "App Host",
-      "radioMacPrefix": "00:00:02",
+      "radioMacPrefix": ":00:00:02:",
       "uplinkNode": "gw",
       "uplinkBand": "wired",
       "uplinkSsid": "wan",
@@ -78,12 +78,13 @@
     }
   ],
   "infraMacs": [
-    "02:00:00:00:00:01",
-    "02:00:00:00:00:03",
-    "02:00:00:00:00:02"
+    "02:00:00:00:01:01",
+    "02:00:00:00:01:03",
+    "02:00:00:00:01:02"
   ],
   "infraMacMasks": [
-    ["ff:ff:ff:ff:ff:00", "02:00:00:00:00:00"]
+    ["ff:ff:ff:ff:ff:00", "02:00:00:00:01:00"],
+    ["ff:ff:ff:ff:ff:00", "02:00:00:00:02:00"]
   ],
   "driveRoots": [],
   "storageMounts": {
@@ -105,5 +106,87 @@
     ]
   },
   "escapeInterface": "lan3",
-  "containers": {}
+  "containers": {
+    "example-app": {
+      "role": "Example service",
+      "webUrl": "https://app.example"
+    }
+  },
+  "autopilot": {
+    "hosts": [
+      {
+        "id": "exit-a",
+        "groupName": "Exit A",
+        "label": "Exit A",
+        "tier": "core",
+        "protocols": [
+          {
+            "id": "reality",
+            "label": "Reality",
+            "nodeName": "Exit A Reality",
+            "probeGroup": "Probe-A-Reality",
+            "port": 19101
+          },
+          {
+            "id": "anytls",
+            "label": "AnyTLS",
+            "nodeName": "Exit A AnyTLS",
+            "probeGroup": "Probe-A-AnyTLS",
+            "port": 19102
+          }
+        ]
+      },
+      {
+        "id": "exit-b",
+        "groupName": "Exit B",
+        "label": "Exit B",
+        "tier": "bulk",
+        "protocols": [
+          {
+            "id": "reality",
+            "label": "Reality",
+            "nodeName": "Exit B Reality",
+            "probeGroup": "Probe-B-Reality",
+            "port": 19103
+          },
+          {
+            "id": "anytls",
+            "label": "AnyTLS",
+            "nodeName": "Exit B AnyTLS",
+            "probeGroup": "Probe-B-AnyTLS",
+            "port": 19104
+          }
+        ]
+      }
+    ],
+    "lanes": [
+      {
+        "id": "core",
+        "groupName": "Core",
+        "label": "Core",
+        "priorityHosts": [
+          "Exit A",
+          "Exit B",
+          "Public"
+        ],
+        "allowPublic": true,
+        "syncWithCore": false,
+        "pinnedHost": "",
+        "eligibilityKey": "core"
+      },
+      {
+        "id": "bulk",
+        "groupName": "Bulk",
+        "label": "Bulk",
+        "priorityHosts": [
+          "Exit B",
+          "Exit A"
+        ],
+        "allowPublic": false,
+        "syncWithCore": false,
+        "pinnedHost": "",
+        "eligibilityKey": "bulk"
+      }
+    ]
+  }
 }
