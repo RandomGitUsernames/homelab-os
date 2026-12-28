@@ -672,7 +672,6 @@ export const EN: Record<string, string> = {
   "同步 DNS 改写响应": "DNS rewrite sync response",
   "同步已撤销": "Sync undone",
   "无法确认同步结果": "Could not confirm the sync result",
-  "{0}/{1} {2}时": "{0}/{1} {2}:00",
   // components/tools/AuditLogPanel.tsx
   "90 天": "90 days",
   "操作来源": "Source",

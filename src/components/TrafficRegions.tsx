@@ -9,9 +9,10 @@ import { fmtBytes, fmtCount, routeCount, trafficByRegion } from "../engine/regio
 import type { LiveTrafficAnalyticsResponse } from "../engine/liveAdapter";
 
 type Region = ReturnType<typeof trafficByRegion>["rows"][number];
-// Fixed display point for this installation, derived from HA at whole-degree
-// precision. Neither the address nor precise coordinates enter the bundle.
-const home = [406, 150];
+// Fixed display point for this installation at whole-degree precision
+// (33°N, 87°W on the 26°W/84°N origin map above). Neither the address nor
+// precise coordinates enter the bundle.
+const home = [831, 114];
 const routes = ["direct", "proxy"] as const;
 const colors = { direct: "var(--u5-ok)", proxy: "var(--u5-blue)" };
 const land = Object.values(world).map(([, , d]) => d).join("");
