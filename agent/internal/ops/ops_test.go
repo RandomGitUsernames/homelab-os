@@ -35,7 +35,7 @@ func TestSnapshotRedactCreateAndDiff(t *testing.T) {
 	if err := os.WriteFile(cfgPath, []byte("config interface 'wan'\n\toption username 'user1'\n\toption password 'supersecret'\n\toption proto 'pppoe'\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	res := []SnapshotResource{{ID: "network", Label: "网络接口", Path: cfgPath, Secret: true}}
+	res := []SnapshotResource{{ID: "network", Label: "Network interface", Path: cfgPath, Secret: true}}
 	snapDir := filepath.Join(dir, SnapshotDirName)
 	snap, err := CreateSnapshot(snapDir, res, "test note")
 	if err != nil || len(snap.Files) != 1 {

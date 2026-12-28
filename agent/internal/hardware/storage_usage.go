@@ -142,7 +142,7 @@ func (c *UsageCache) Put(key string, res UsageResult) error {
 	defer c.mu.Unlock()
 	c.loadLocked()
 	if c.corrupt {
-		return errors.New("usage-cache.json 已损坏并备份，为防止覆盖历史记录已拒绝写入")
+		return errors.New("usage-cache.json was corrupted and backed up; write refused to avoid overwriting historical records")
 	}
 	c.items[key] = res
 	for len(c.items) > usageCacheSize {
@@ -261,19 +261,19 @@ func handleUsageToolErr(w http.ResponseWriter, err error) bool {
 	case err == nil:
 		return false
 	case errors.Is(err, ErrToolBusy):
-		WriteBusy(w, "已有扫描在进行")
+		WriteBusy(w, "a scan is already running")
 		return true
 	case errors.Is(err, ErrToolUnavailable):
 		log.Printf("handleUsage tool unavailable: %v", err)
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "诊断任务环境不可用")
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "the diagnostic task environment is unavailable")
 		return true
 	case errors.Is(err, ErrToolTimeout):
 		log.Printf("handleUsage timeout: %v", err)
-		httpx.WriteAPIError(w, http.StatusGatewayTimeout, httpx.CodeGatewayTimeout, "执行超时，已停止")
+		httpx.WriteAPIError(w, http.StatusGatewayTimeout, httpx.CodeGatewayTimeout, "execution timed out, stopped")
 		return true
 	case errors.Is(err, ErrToolOverflow):
 		log.Printf("handleUsage overflow: %v", err)
-		httpx.WriteAPIError(w, http.StatusGatewayTimeout, httpx.CodeGatewayTimeout, "输出超出上限，已停止")
+		httpx.WriteAPIError(w, http.StatusGatewayTimeout, httpx.CodeGatewayTimeout, "output exceeded the limit, stopped")
 		return true
 	default:
 		return false
@@ -297,7 +297,7 @@ func HandleUsage(w http.ResponseWriter, r *http.Request, deps UsageDeps) {
 	}
 	rel, ok := CleanUsagePath(body.Path)
 	if !ok || body.Root != "nvme" && body.Root != "sata" {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效路径")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid path")
 		return
 	}
 	key := body.Root + ":" + rel
@@ -313,13 +313,13 @@ func HandleUsage(w http.ResponseWriter, r *http.Request, deps UsageDeps) {
 	if body.Root == "sata" {
 		// Scanning spins the disk up. The administrator must confirm this exact path first.
 		if deps.Confirmed == nil || !deps.Confirmed(r, "storage.scan", key) {
-			httpx.WriteAPIError(w, http.StatusPreconditionRequired, httpx.CodePreconditionRequired, "扫描会唤醒机械盘，需要确认")
+			httpx.WriteAPIError(w, http.StatusPreconditionRequired, httpx.CodePreconditionRequired, "the scan will wake the HDD, confirmation required")
 			return
 		}
 		timeout = 180 * time.Second
 	}
 	if !TrySlot(deps.ScanSlot) {
-		WriteBusy(w, "已有扫描在进行")
+		WriteBusy(w, "a scan is already running")
 		return
 	}
 	defer func() { <-deps.ScanSlot }()
@@ -333,7 +333,7 @@ func HandleUsage(w http.ResponseWriter, r *http.Request, deps UsageDeps) {
 		return
 	}
 	if mounts := MountedPaths(); requireMount && len(mounts) > 0 && !mounts[base] {
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "磁盘未挂载")
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "the disk is not mounted")
 		return
 	}
 	if r.Context().Err() != nil {
@@ -341,19 +341,19 @@ func HandleUsage(w http.ResponseWriter, r *http.Request, deps UsageDeps) {
 	}
 	if body.Root == "sata" {
 		if deps.MarkOwn != nil {
-			deps.MarkOwn("目录空间扫描", timeout+UsageOwnGrace)
+			deps.MarkOwn("directory space scan", timeout+UsageOwnGrace)
 		}
 		if deps.MarkSATAActive != nil {
 			deps.MarkSATAActive()
 		}
 		if deps.RecordAudit != nil {
-			deps.RecordAudit("operation", "notice", "手动扫描机械盘目录空间", map[string]string{"path": rel, "client": httpx.ClientIP(r)})
+			deps.RecordAudit("operation", "notice", "manually scan HDD directory space", map[string]string{"path": rel, "client": httpx.ClientIP(r)})
 		}
 	}
 	started := time.Now()
 	out, err := deps.Run(r.Context(), ToolCmd{Class: "scan", Name: "du", Args: DuArgs(target), Timeout: timeout, MaxOut: 2 << 20})
 	if body.Root == "sata" && deps.EndOwn != nil {
-		deps.EndOwn("目录空间扫描", err == nil && r.Context().Err() == nil)
+		deps.EndOwn("directory space scan", err == nil && r.Context().Err() == nil)
 	}
 	if r.Context().Err() != nil {
 		return
@@ -364,9 +364,9 @@ func HandleUsage(w http.ResponseWriter, r *http.Request, deps UsageDeps) {
 	partial := err != nil
 	total, entries, seen := ParseDu(out, target)
 	if !seen {
-		errMsg := "扫描未返回结果"
+		errMsg := "the scan returned no result"
 		if partial {
-			errMsg = "扫描失败"
+			errMsg = "scan failed"
 		}
 		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, errMsg)
 		return

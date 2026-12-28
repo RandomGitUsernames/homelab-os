@@ -244,7 +244,7 @@ func buildLiveConnSummary(payload ConnectionSnapshot, directFlows []DirectFlowEn
 		flows.add(model.MihomoFlow{
 			ID: "gw:" + df.Key, Time: df.FirstSeen.In(cstZone).Format("15:04:05"), Source: "gateway",
 			SourceIP: df.SourceIP, Host: df.Host, Port: df.DestinationPort, Network: df.Network,
-			Rule: "GatewayDirect", RulePayload: "内核直连", Egress: "DIRECT", IsProxy: false,
+			Rule: "GatewayDirect", RulePayload: "Kernel direct", Egress: "DIRECT", IsProxy: false,
 			DownloadMB: sysx.Round2(float64(df.TotalDown) / (1024 * 1024)),
 			UploadMB:   sysx.Round2(float64(df.TotalUp) / (1024 * 1024)),
 		})

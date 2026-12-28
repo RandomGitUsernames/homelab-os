@@ -53,17 +53,52 @@ func readTailscaleLive() TailscaleTelemetry {
 	return out
 }
 
+func hostServiceName(id string) string {
+	switch id {
+	case "dnsmasq":
+		return "Dnsmasq DNS / DHCP"
+	case "nikki":
+		return "Mihomo (Nikki)"
+	case "tailscale":
+		return "Tailscale remote rescue"
+	case "sqm":
+		return "SQM CAKE anti-bufferbloat"
+	case "dockerd":
+		return "Docker engine"
+	case "uhttpd":
+		return "LuCI admin console"
+	case "dropbear":
+		return "Dropbear SSH"
+	case "adguardhome":
+		return "AdGuard Home DNS filtering"
+	case "cloudflared":
+		return "Cloudflare Tunnel"
+	default:
+		return id
+	}
+}
+
 func readHostServices() []HostServiceTelemetry {
+	if splitGateway() {
+		// Service status belongs to the gateway in split deployments.
+		var res []HostServiceTelemetry
+		if d := remoteMiscCached(); d != nil && d.svcOK {
+			for _, s := range d.svc {
+				res = append(res, HostServiceTelemetry{ID: s.id, Name: hostServiceName(s.id), Running: s.running, Enabled: s.enabled})
+			}
+		}
+		return res
+	}
 	defs := []struct {
 		id   string
 		name string
 	}{
 		{"dnsmasq", "Dnsmasq DNS / DHCP"},
 		{"nikki", "Mihomo（Nikki）"},
-		{"tailscale", "Tailscale 外网救援"},
-		{"sqm", "SQM CAKE 防膨胀"},
-		{"dockerd", "Docker 引擎"},
-		{"uhttpd", "LuCI 管理后台"},
+		{"tailscale", "Tailscale remote rescue"},
+		{"sqm", "SQM CAKE anti-bufferbloat"},
+		{"dockerd", "Docker engine"},
+		{"uhttpd", "LuCI admin interface"},
 		{"dropbear", "Dropbear SSH"},
 	}
 	var res []HostServiceTelemetry
@@ -141,6 +176,10 @@ func readInitdEnabled(service string) (bool, error) {
 
 func (a *Agent) fetchDockerStats() map[string]dockerStatSample {
 	res := make(map[string]dockerStatSample)
+	if splitGateway() {
+		// Containers live on the remote gateway; stats arrive with the docker snapshot.
+		return res
+	}
 	ctx, cancel := context.WithTimeout(a.life.ctx, 6*time.Second)
 	defer cancel()
 	listReq, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://docker/containers/json", nil)
@@ -171,10 +210,7 @@ func (a *Agent) fetchDockerStats() map[string]dockerStatSample {
 		if ctx.Err() != nil {
 			break
 		}
-		shortID := c.ID
-		if len(shortID) > 12 {
-			shortID = shortID[:12]
-		}
+		shortID := c.ID[:min(len(c.ID), 12)]
 		activeIDs[shortID] = struct{}{}
 		name := ""
 		if len(c.Names) > 0 {

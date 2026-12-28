@@ -101,6 +101,7 @@ function buildDesktopSubtitle(c: ClientDevice, displayName: string): string {
 
 function formatMobileBand(c: ClientDevice): string {
   if (c.band === "wired") return tr("有线");
+  if (c.band === "6g") return "6G";
   if (c.band === "5g") return "5G";
   if (c.band === "2.4g") return "2.4G";
   if (c.band === "iot") return "IoT";
@@ -346,7 +347,7 @@ export function ClientListView({
   const counts = useMemo(() => {
     const all = snap.clients.length;
     const online = snap.clients.filter((c) => c.online).length;
-    const g5 = snap.clients.filter((c) => c.online && c.band === "5g").length;
+    const g5 = snap.clients.filter((c) => c.online && (c.band === "5g" || c.band === "6g")).length;
     const g24 = snap.clients.filter((c) => c.online && (c.band === "2.4g" || c.band === "iot")).length;
     const wired = snap.clients.filter((c) => c.online && c.band === "wired").length;
     const managed = snap.clients.filter(managedClient).length;
@@ -358,7 +359,7 @@ export function ClientListView({
     return snap.clients
       .filter((c) => {
         if (scope === "online" && !c.online) return false;
-        if (scope === "5g" && c.band !== "5g") return false;
+        if (scope === "5g" && c.band !== "5g" && c.band !== "6g") return false;
         if (scope === "2.4g" && c.band !== "2.4g" && c.band !== "iot") return false;
         if (scope === "wired" && c.band !== "wired") return false;
         if (scope === "managed" && !managedClient(c)) return false;
@@ -377,7 +378,7 @@ export function ClientListView({
               : -1;
           return score(b) - score(a);
         }
-        if (sortBy === "name") return (a.alias || a.name).localeCompare(b.alias || b.name, "zh-CN");
+        if (sortBy === "name") return (a.alias || a.name).localeCompare(b.alias || b.name, "en");
         const traffic = (x: ClientDevice) =>
           typeof x.totalRxGb === "number" || typeof x.totalTxGb === "number"
             ? (typeof x.totalRxGb === "number" ? x.totalRxGb : 0) + (typeof x.totalTxGb === "number" ? x.totalTxGb : 0)

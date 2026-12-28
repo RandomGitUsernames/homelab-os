@@ -60,10 +60,10 @@ func WriteBusy(w http.ResponseWriter, msg string) {
 }
 
 var (
-	ErrToolTimeout     = errors.New("执行超时，已停止")
-	ErrToolBusy        = errors.New("同类任务正在运行")
-	ErrToolOverflow    = errors.New("输出超出上限，已停止")
-	ErrToolUnavailable = errors.New("诊断任务环境不可用")
+	ErrToolTimeout     = errors.New("execution timed out, stopped")
+	ErrToolBusy        = errors.New("a task of the same kind is running")
+	ErrToolOverflow    = errors.New("output exceeded the limit, stopped")
+	ErrToolUnavailable = errors.New("the diagnostic task environment is unavailable")
 )
 
 type ToolCmd struct {

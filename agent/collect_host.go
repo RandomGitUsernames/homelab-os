@@ -13,6 +13,12 @@ import (
 )
 
 func readConntrackStats() (int, map[string]int) {
+	if splitGateway() {
+		if d := remoteFreshFast(15 * time.Second); d != nil && d.ctOK {
+			return d.ctTotal, d.ctPerIP
+		}
+		return -1, map[string]int{}
+	}
 	perIP := make(map[string]int)
 	f, err := os.Open("/proc/net/nf_conntrack")
 	if err != nil {
@@ -61,6 +67,12 @@ func readLanIPv4(site *config.SiteConfig) string {
 }
 
 func readWanIPv4() (string, bool) {
+	if splitGateway() {
+		if d := remoteFreshFast(15 * time.Second); d != nil && d.wanOK {
+			return d.wanIPv4, true
+		}
+		return "", false
+	}
 	modemIP := activeSite().ModemIP
 	for _, ifName := range []string{"pppoe-wan", "eth0"} {
 		iface, err := net.InterfaceByName(ifName)
@@ -110,6 +122,12 @@ func (a *Agent) readSystem(conntrackTotal int) SystemTelemetry {
 		out.WanCarrierID = a.rates.wanISPCache.CarrierID
 	}
 	a.rates.mu.Unlock()
+
+	// Split deployment: system stats describe the remote gateway, not the app host.
+	if d := remoteFreshFast(10 * time.Second); d != nil {
+		applyRemoteSystem(a, &out, d)
+		return out
+	}
 
 	if b, err := os.ReadFile("/proc/uptime"); err == nil {
 		fields := strings.Fields(string(b))

@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-var ErrHistoryBudget = errors.New("历史数据量过大，请缩短查询时段")
+var ErrHistoryBudget = errors.New("the history data volume is too large, please shorten the query window")
 
 // Charge retained strings and estimated map, struct and ranking overhead
 // per distinct key. Repeated hours with the same key only update counters.
@@ -395,7 +395,7 @@ func (tc *Collector) queryLongWindow(ctx context.Context,
 
 	for hr, err := range tc.ArchivedHours(ctx, hours, startUnix, curHourUnix+3600, hotSince) {
 		if err != nil {
-			return map[string]any{"ok": false, "error": "历史归档不完整"}, ver
+			return map[string]any{"ok": false, "error": "the history archive is incomplete"}, ver
 		}
 		if hr == nil {
 			continue

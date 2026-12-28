@@ -126,17 +126,29 @@ type agentRateState struct {
 	prevRaplUJ      uint64
 	prevRaplTime    time.Time
 	prevPortSamples map[string]prevPortState
-	wanRates        []RateSample
-	wanRatePending  bool
-	wanHours        []WANHour
-	wanAddress      atomic.Pointer[wanAddressSummary]
-	wanLatencyMs    float64
-	wanProbeAt      time.Time
-	wanProbeOnline  bool
-	wanHopMs        *float64    // to the carrier gateway, nil when it does not answer
-	wanPing         gw.PingFunc // nil: ICMP
-	wanISPCache     wanISPCache
-	wanISPAttempts  map[string]time.Time
+	// lastRemoteSample is the sampleAt of the newest gateway port batch
+	// already applied, so cached batches are not applied twice.
+	lastRemoteSample time.Time
+	wanRates         []RateSample
+	wanRatePending   bool
+	wanHours         []WANHour
+	wanAddress       atomic.Pointer[wanAddressSummary]
+	wanLatencyMs     float64
+	wanProbeAt       time.Time
+	wanProbeOnline   bool
+	wanHopMs         *float64    // to the carrier gateway, nil when it does not answer
+	wanPing          gw.PingFunc // nil: ICMP
+	wanISPCache      wanISPCache
+	wanISPAttempts   map[string]time.Time
+}
+
+// clientLastKnown records the connection type a device was last positively
+// observed with, so devices that are currently offline keep their real band
+// and SSID instead of falling back to a guessed "wired" default.
+type clientLastKnown struct {
+	Band       string
+	SSID       string
+	UplinkNode string
 }
 
 // agentClientIdentity holds client aliases, device models, IP/MAC lookup tables,
@@ -154,6 +166,7 @@ type agentClientIdentity struct {
 	macToIPv4        map[string]string
 	ipConflicts      map[string]bool
 	clientSparklines map[string]store.ClientSparkline
+	lastKnownTypes   map[string]clientLastKnown
 	lastIPv6OK       time.Time
 }
 
@@ -285,11 +298,12 @@ func NewAgent(cfg Config) *Agent {
 			prevPortSamples: make(map[string]prevPortState),
 		},
 		clients: agentClientIdentity{
-			aliases:     make(map[string]string),
-			ipToName:    make(map[string]string),
-			ipToMac:     make(map[string]string),
-			macToIPv4:   make(map[string]string),
-			ipConflicts: make(map[string]bool),
+			aliases:        make(map[string]string),
+			ipToName:       make(map[string]string),
+			ipToMac:        make(map[string]string),
+			macToIPv4:      make(map[string]string),
+			ipConflicts:    make(map[string]bool),
+			lastKnownTypes: make(map[string]clientLastKnown),
 		},
 		cache: agentTelemetryCaches{
 			dockerStats:    make(map[string]dockerStatSample),
@@ -313,6 +327,10 @@ func NewAgent(cfg Config) *Agent {
 
 func (a *Agent) initRuntime(cfg Config) {
 	dbb := dbBridge{a}
+	// Small-flash deployments shorten history retention through site.json.
+	if d := a.siteConfig().HistoryRetentionDays; d >= 7 {
+		store.RetentionDays = d
+	}
 	dbb.initSQLiteStore(cfg.DataDir)
 	sqlitePrimary := a.sub.db != nil
 	a.sub.traffic = NewTrafficCollectorWithMode(cfg.DataDir, sqlitePrimary)
@@ -327,7 +345,7 @@ func (a *Agent) initRuntime(cfg Config) {
 	a.life.ctx, a.life.cancel = context.WithCancel(context.Background())
 	(opsBridge{a}).startAuditWorker()
 	a.sub.auth.onAuthMissing = func(path string) {
-		a.recordAudit("security", "warn", "鉴权配置文件缺失，管理功能已锁定", map[string]string{
+		a.recordAudit("security", "warn", "the authentication configuration file is missing, management functions are locked", map[string]string{
 			"path": path,
 		})
 	}
@@ -368,6 +386,11 @@ func (a *Agent) startBackgroundWorkers() {
 		a.startWorker(func() { a.sub.policy6.runReconciler(a.life.ctx) })
 	}
 	a.startWorker(a.portSampler)
+	a.startWorker(a.historyCapLoop)
+	if splitGateway() {
+		// Mirror the gateway conntrack table locally so the flow tracker can scan it.
+		a.startWorker(a.remoteConntrackMirror)
+	}
 	a.startWorker(a.backgroundProber)
 	a.startWorker(a.wanProber)
 	a.startWorker(a.fanGuardWorker)

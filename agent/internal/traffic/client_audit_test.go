@@ -273,7 +273,7 @@ func TestAuditWiFiReconnectIgnoresWiredFallbackAfterAPReboot(t *testing.T) {
 	// 1. Seed initial state with AP ready: wifiMAC on 5G Wi-Fi, wiredMAC offline.
 	s.ObserveWithAPState([]model.ClientTelemetry{
 		{MAC: wifiMAC, IP: "192.0.2.130", Alias: "Test Phone", Online: true, Band: "5g", SSID: "LabWiFi (5G)", UplinkNode: "ap-main"},
-		{MAC: wiredMAC, IP: "192.0.2.119", Alias: "Lab Host", Online: false, Band: "wired", SSID: "有线直连 (ETH)", UplinkNode: "router"},
+		{MAC: wiredMAC, IP: "192.0.2.119", Alias: "Lab Host", Online: false, Band: "wired", SSID: "Wired (Ethernet)", UplinkNode: "router"},
 	}, true)
 
 	// Simulate AP reboot drop -> wifiMAC marked offline after debounce.
@@ -283,26 +283,26 @@ func TestAuditWiFiReconnectIgnoresWiredFallbackAfterAPReboot(t *testing.T) {
 
 	// 2. ARP returns before AP-Main trafficd catches up (both apReady=false and apReady=true race).
 	s.ObserveWithAPState([]model.ClientTelemetry{
-		{MAC: wifiMAC, IP: "192.0.2.130", Alias: "Test Phone", Online: true, Band: "wired", SSID: "有线直连 (ETH)", UplinkNode: "router"},
-		{MAC: newMAC, IP: "192.0.2.140", Alias: "Guest Phone", Online: true, Band: "wired", SSID: "有线直连 (ETH)", UplinkNode: "router"},
+		{MAC: wifiMAC, IP: "192.0.2.130", Alias: "Test Phone", Online: true, Band: "wired", SSID: "Wired (Ethernet)", UplinkNode: "router"},
+		{MAC: newMAC, IP: "192.0.2.140", Alias: "Guest Phone", Online: true, Band: "wired", SSID: "Wired (Ethernet)", UplinkNode: "router"},
 	}, false)
 
 	evs, _ := s.QueryEvents(wifiMAC, "", 0, 10)
-	if len(evs) != 1 || evs[0].Kind != "online" || evs[0].SSID != "LabWiFi (5G)" || strings.Contains(evs[0].Detail, "有线直连") {
+	if len(evs) != 1 || evs[0].Kind != "online" || evs[0].SSID != "LabWiFi (5G)" || strings.Contains(evs[0].Detail, "Wired (Ethernet)") {
 		t.Fatalf("expected known Wi-Fi client to inherit LabWiFi (5G) instead of wired fallback, got %+v", evs)
 	}
 	newEvs, _ := s.QueryEvents(newMAC, "", 0, 10)
-	if len(newEvs) != 1 || newEvs[0].Detail != "新设备上线" || newEvs[0].SSID != "" {
+	if len(newEvs) != 1 || newEvs[0].Detail != "new device online" || newEvs[0].SSID != "" {
 		t.Fatalf("expected neutral online event when AP not ready, got %+v", newEvs)
 	}
 
 	// 3. Genuine wired client coming online when AP IS ready should still log wired ETH.
 	s.ObserveWithAPState([]model.ClientTelemetry{
-		{MAC: wifiMAC, IP: "192.0.2.130", Alias: "Test Phone", Online: true, Band: "wired", SSID: "有线直连 (ETH)", UplinkNode: "router"},
-		{MAC: wiredMAC, IP: "192.0.2.119", Alias: "Lab Host", Online: true, Band: "wired", SSID: "有线直连 (ETH)", UplinkNode: "router"},
+		{MAC: wifiMAC, IP: "192.0.2.130", Alias: "Test Phone", Online: true, Band: "wired", SSID: "Wired (Ethernet)", UplinkNode: "router"},
+		{MAC: wiredMAC, IP: "192.0.2.119", Alias: "Lab Host", Online: true, Band: "wired", SSID: "Wired (Ethernet)", UplinkNode: "router"},
 	}, true)
 	wiredEvs, _ := s.QueryEvents(wiredMAC, "", 0, 10)
-	if len(wiredEvs) != 1 || !strings.Contains(wiredEvs[0].Detail, "有线直连 (ETH)") {
+	if len(wiredEvs) != 1 || !strings.Contains(wiredEvs[0].Detail, "Wired (Ethernet)") {
 		t.Fatalf("expected real wired client with apReady=true to log wired ETH, got %+v", wiredEvs)
 	}
 	// Known Wi-Fi track must still remain LabWiFi (5G) despite temporary wired fallback while online.

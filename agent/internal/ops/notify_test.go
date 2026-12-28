@@ -96,7 +96,7 @@ func TestNotifyWriteOnlyConfigAndAudit(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(files[0])
 	s := string(raw)
-	if !strings.Contains(s, "更新通知配置") || !strings.Contains(s, "发送测试通知") || strings.Contains(s, "sink.invalid") || strings.Contains(s, "12345:fixture") || strings.Contains(s, "-77777") {
+	if !strings.Contains(s, "update notification configuration") || !strings.Contains(s, "send test notification") || strings.Contains(s, "sink.invalid") || strings.Contains(s, "12345:fixture") || strings.Contains(s, "-77777") {
 		t.Fatal("invalid audit redaction")
 	}
 }
@@ -117,17 +117,17 @@ func TestNotifyQueueSilenceTransitionsAndCapacity(t *testing.T) {
 	for _, c := range []float64{45, 46, 47, 0, 45} {
 		heat.Observe(n, "NVMe", c)
 	}
-	for _, label := range []string{"采集连续失败", "采集已恢复", "磁盘温度超阈值", "磁盘温度恢复"} {
+	for _, label := range []string{"consecutive collection failures", "collection recovered", "disk temperature above threshold", "disk temperature recovered"} {
 		e, ok := n.Next()
 		if !ok || e.Msg.Event != label {
 			t.Fatal("missing transition", label)
 		}
 	}
-	if !n.Publish("wan", "fixture", "WAN 断线", "") || n.Publish("wan", "fixture", "WAN 断线", "") || !n.Publish("wan", "fixture", "WAN 已恢复", "") {
+	if !n.Publish("wan", "fixture", "WAN disconnected", "") || n.Publish("wan", "fixture", "WAN disconnected", "") || !n.Publish("wan", "fixture", "WAN recovered", "") {
 		t.Fatal("silencing discarded recovery or repeated alarm")
 	}
 	for i := 0; i < NotifyQueueLimit+1; i++ {
-		n.Publish("device", fmt.Sprint(i), "发现未确认设备", fmt.Sprintf("虚构别名%d", i))
+		n.Publish("device", fmt.Sprint(i), "found an unconfirmed device", fmt.Sprintf("虚构别名%d", i))
 	}
 	e, _ := n.Next()
 	if n.dropped != 3 || e.Msg.Alias != "虚构别名1" || len(n.pending) != NotifyQueueLimit-1 {
@@ -167,10 +167,10 @@ func TestNotifyDeliveryIsBoundedAndPrivate(t *testing.T) {
 		}
 		return &http.Response{StatusCode: status, Body: io.NopCloser(strings.NewReader(`{"ok":true,"result":"fixture"}`))}, nil
 	})
-	n.Publish("device", "02:00:00:00:fe:01", "发现未确认设备", "虚构传感器")
+	n.Publish("device", "02:00:00:00:fe:01", "found an unconfirmed device", "虚构传感器")
 	e, _ := n.Next()
 	n.Deliver(context.Background(), e)
-	if n.client.Timeout <= 0 || n.client.Timeout > 5*time.Second || webhook != 3 || telegram != 1 || n.last.Channels["webhook"] != "HTTP 503" || n.last.Channels["telegram"] != "已发送" {
+	if n.client.Timeout <= 0 || n.client.Timeout > 5*time.Second || webhook != 3 || telegram != 1 || n.last.Channels["webhook"] != "HTTP 503" || n.last.Channels["telegram"] != "sent" {
 		t.Fatal("bad delivery result or attempt budget")
 	}
 	disabled := false
@@ -223,7 +223,7 @@ func TestGuardianRollbackDatagramFixture(t *testing.T) {
 		t.Fatal("missing rollback")
 	}
 	e, ok := n.Next()
-	if !ok || e.Kind != "rollback" || e.Msg.Event != "配置已自动回滚" || e.Msg.Alias != "" {
+	if !ok || e.Kind != "rollback" || e.Msg.Event != "the configuration was rolled back automatically" || e.Msg.Alias != "" {
 		t.Fatal("invalid rollback event")
 	}
 	if _, ok := n.Next(); ok {

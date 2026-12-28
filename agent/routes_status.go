@@ -21,11 +21,28 @@ func (h statusRoutes) register(mux *http.ServeMux) {
 }
 
 func (h statusRoutes) handleHealth(w http.ResponseWriter, _ *http.Request) {
+	site := h.a.siteConfig()
+	split := splitGateway()
+	dockerMode := "local"
+	if split {
+		// Containers are collected read-only from the remote gateway.
+		dockerMode = "remote"
+	}
 	writeJSON(w, map[string]any{
-		"ok":      true,
-		"mode":    "live",
-		"host":    h.a.siteConfig().HostDisplayName(),
-		"version": AgentVersion,
+		"ok":           true,
+		"mode":         "live",
+		"host":         site.HostDisplayName(),
+		"version":      AgentVersion,
+		"splitGateway": split,
+		"gatewayIp":    site.GatewayIP,
+		"appHostIp":    site.AppHostIP,
+		"capabilities": map[string]any{
+			"controlsEnabled": site == nil || !site.ControlsDisabled(),
+			// The proxy core is not deployed on the app host in split mode.
+			"proxyCore":     !split,
+			"docker":        dockerMode,
+			"gatewayRemote": split,
+		},
 	})
 }
 
@@ -76,7 +93,7 @@ func (h statusRoutes) handleFloorplanPins(w http.ResponseWriter, r *http.Request
 		a.ops.mu.Unlock()
 		if saveErr != nil {
 			log.Printf("floorplan: save pins failed: %v", saveErr)
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存点位失败")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to save the point")
 			return
 		}
 		writeJSON(w, map[string]any{"ok": true, "pins": body})

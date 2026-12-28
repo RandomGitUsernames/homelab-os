@@ -32,7 +32,7 @@ func (h historyRoutes) handleSpeedHistory(w http.ResponseWriter, r *http.Request
 		a.ops.mu.Unlock()
 		if err != nil {
 			log.Printf("speed-history: load failed: %v", err)
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "读取测速历史失败")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to read speed test history")
 			return
 		}
 		writeJSON(w, map[string]any{"ok": true, "items": list})
@@ -75,7 +75,7 @@ func (h historyRoutes) handleSpeedHistory(w http.ResponseWriter, r *http.Request
 		list, err := a.appendSpeedHistory(item)
 		if err != nil {
 			log.Printf("speed-history: append failed: %v", err)
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存测速历史失败")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to save speed test history")
 			return
 		}
 		writeJSON(w, map[string]any{"ok": true, "items": list})
@@ -99,7 +99,7 @@ func (h historyRoutes) handleSpeedHistory(w http.ResponseWriter, r *http.Request
 		if loadErr != nil {
 			a.ops.mu.Unlock()
 			log.Printf("speed-history: load before delete failed: %v", loadErr)
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "读取测速历史失败")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to read speed test history")
 			return
 		}
 		if clearAll {
@@ -117,7 +117,7 @@ func (h historyRoutes) handleSpeedHistory(w http.ResponseWriter, r *http.Request
 		a.ops.mu.Unlock()
 		if saveErr != nil {
 			log.Printf("speed-history: save after delete failed: %v", saveErr)
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存测速历史失败")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to save speed test history")
 			return
 		}
 		writeJSON(w, map[string]any{"ok": true, "items": savedList})

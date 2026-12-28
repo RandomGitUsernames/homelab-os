@@ -59,30 +59,30 @@ func (h toolsRoutes) handleConfirm(w http.ResponseWriter, r *http.Request) {
 	if body.Op == "cron.write" {
 		if strings.TrimSpace(body.Schedule) != "" || strings.TrimSpace(body.Command) != "" {
 			if strings.TrimSpace(body.Schedule) == "" || strings.TrimSpace(body.Command) == "" {
-				writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "缺少计划表达式或执行命令")
+				writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "missing schedule expression or command")
 				return
 			}
 			computed := cronCreateTarget(body.Schedule, body.Command)
 			if target != "" && target != "create" && target != computed {
-				writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "计划任务确认目标不匹配")
+				writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "the scheduled task confirmation target does not match")
 				return
 			}
 			target = computed
 		} else if strings.HasPrefix(target, "create:") && !isValidCronCreateTarget(target) {
-			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "计划任务确认目标必须绑定命令摘要")
+			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "the scheduled task confirmation target must be bound to the command digest")
 			return
 		}
 	} else if body.Op == "drive-delete" && strings.TrimSpace(body.Root) != "" && len(body.Names) > 0 {
 		computed := driveDeleteTarget(body.Root, body.Dir, body.Names)
 		if target != "" && target != computed {
-			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "删除目标不匹配")
+			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "delete target mismatch")
 			return
 		}
 		target = computed
 	}
 	token, ok := a.toolbox().confirm.issue(body.Op, target, requestClientIP(r), time.Now())
 	if !ok {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效操作")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid operation")
 		return
 	}
 	resp := map[string]any{
@@ -131,7 +131,7 @@ func (h toolsRoutes) watchSafeops() {
 		return
 	}
 	if w.pendingID != "" && w.pendingID != w.settled {
-		h.a.recordAudit("safeops", "warn", "待确认记录已结束，请核对配置与服务状态", map[string]string{"config": w.pendingName, "id": w.pendingID})
+		h.a.recordAudit("safeops", "warn", "the pending-confirmation record has ended, please verify the configuration and service status", map[string]string{"config": w.pendingName, "id": w.pendingID})
 	}
 	w.pendingID, w.pendingName = "", ""
 }

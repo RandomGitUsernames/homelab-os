@@ -592,13 +592,13 @@ func TestStorageWakeCollectStorageAndCommon(t *testing.T) {
 		t.Fatal("standby should clear inferred")
 	}
 	// Mark own IO, advance counters, sample -> emits WakeEvent with holders + Internal
-	ws.RunMarkOwn(mirror, "目录空间扫描", time.Minute)
+	ws.RunMarkOwn(mirror, "directory space scan", time.Minute)
 	writeStat(105, 1040, 52, 520)
 	ev := ws.Sample(mirror, time.Now(), "active")
-	if ev == nil || ev.Reads != 5 || ev.Writes != 2 || ev.Internal != "目录空间扫描" || len(ev.Holders) != 2 {
+	if ev == nil || ev.Reads != 5 || ev.Writes != 2 || ev.Internal != "directory space scan" || len(ev.Holders) != 2 {
 		t.Fatalf("expected wake event with internal reason + holders, got %+v", ev)
 	}
-	ws.RunEndOwn(mirror, "目录空间扫描", true)
+	ws.RunEndOwn(mirror, "directory space scan", true)
 
 	// AuditWakeEvent & FormatWakeAudit (inferred + internal)
 	var auditSum string
@@ -606,7 +606,7 @@ func TestStorageWakeCollectStorageAndCommon(t *testing.T) {
 	AuditWakeEvent(ev, func(category, level, summary string, fields map[string]string) {
 		auditSum = summary
 	})
-	if !strings.Contains(auditSum, "静默") || !strings.Contains(auditSum, "目录空间扫描") {
+	if !strings.Contains(auditSum, "idle period") || !strings.Contains(auditSum, "directory space scan") {
 		t.Fatalf("FormatWakeAudit summary = %q", auditSum)
 	}
 	AuditWakeEvent(nil, nil)

@@ -366,7 +366,7 @@ func TestUPnPAuditStatusAndRevoke(t *testing.T) {
 		}
 		return "v2", nil
 	}
-	if err := dRace.Revoke(context.Background(), "TCP", 8080); err == nil || !strings.Contains(err.Error(), "更新") {
+	if err := dRace.Revoke(context.Background(), "TCP", 8080); err == nil || !strings.Contains(err.Error(), "just updated") {
 		t.Fatalf("expected version race error, got %v", err)
 	}
 
@@ -381,7 +381,7 @@ func TestUPnPAuditStatusAndRevoke(t *testing.T) {
 	origContent := content
 	dRestartFail := mkDeps()
 	dRestartFail.Restart = func(ctx context.Context) error { return errors.New("init fail") }
-	if err := dRestartFail.Revoke(context.Background(), "TCP", 8080); err == nil || !strings.Contains(err.Error(), "已还原") {
+	if err := dRestartFail.Revoke(context.Background(), "TCP", 8080); err == nil || !strings.Contains(err.Error(), "restored") {
 		t.Fatalf("expected restored error, got %v", err)
 	}
 	if content != origContent {
@@ -394,7 +394,7 @@ func TestUPnPAuditStatusAndRevoke(t *testing.T) {
 		content = "UDP:7777:192.0.2.99:7777:0:New\n"
 		return errors.New("init fail")
 	}
-	if err := dRestartMut.Revoke(context.Background(), "TCP", 8080); err == nil || !strings.Contains(err.Error(), "无法安全还原") {
+	if err := dRestartMut.Revoke(context.Background(), "TCP", 8080); err == nil || !strings.Contains(err.Error(), "cannot be safely restored") {
 		t.Fatalf("expected refusal to overwrite, got %v", err)
 	}
 
@@ -405,7 +405,7 @@ func TestUPnPAuditStatusAndRevoke(t *testing.T) {
 		content = origContent
 		return nil
 	}
-	if err := dStillThere.Revoke(context.Background(), "TCP", 8080); err == nil || !strings.Contains(err.Error(), "仍然存在") {
+	if err := dStillThere.Revoke(context.Background(), "TCP", 8080); err == nil || !strings.Contains(err.Error(), "mapping still exists") {
 		t.Fatalf("expected lease-still-exists error, got %v", err)
 	}
 

@@ -75,7 +75,7 @@ test("regional overview uses the home origin, fine lines per direction and actua
   assert.equal(overview.match(/data-route="direct"/g)?.length, 5);
   assert.equal(overview.match(/data-route="proxy"/g)?.length, 3);
   assert.match(overview, /家庭网关/);
-  assert.match(overview, /🇨🇳.*中国.*🇯🇵.*日本/s);
+  assert.match(overview, /🇨🇳.*China.*🇯🇵.*Japan/s);
   assert.equal(overview.match(/<th scope="row" class="[^"]*\bfont-normal\b[^"]*"/g)?.length, rows.length);
   assert.equal(overview.match(/\p{Regional_Indicator}{2}/gu)?.length, 2);
   assert.match(overview, /未识别 40 B/);

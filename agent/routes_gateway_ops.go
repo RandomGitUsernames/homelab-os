@@ -148,26 +148,26 @@ type portForwardReq struct {
 func parsePortRange(raw string) (int, int, string, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
-		return 0, 0, "", errors.New("端口不能为空")
+		return 0, 0, "", errors.New("the port cannot be empty")
 	}
 	if strings.Contains(s, "-") {
 		aStr, bStr, ok := strings.Cut(s, "-")
 		if !ok || strings.Contains(bStr, "-") {
-			return 0, 0, "", errors.New("端口范围格式无效，应为 起始-结束")
+			return 0, 0, "", errors.New("invalid port range format, expected start-end")
 		}
 		start, err1 := strconv.Atoi(strings.TrimSpace(aStr))
 		end, err2 := strconv.Atoi(strings.TrimSpace(bStr))
 		if err1 != nil || err2 != nil || start < 1 || end > 65535 || start >= end {
-			return 0, 0, "", errors.New("端口范围需在 1 到 65535 之间且起始小于结束")
+			return 0, 0, "", errors.New("the port range must be 1 to 65535 with start less than end")
 		}
 		if end-start > 1000 {
-			return 0, 0, "", errors.New("单条规则端口跨度不能超过 1000")
+			return 0, 0, "", errors.New("a single rule's port span cannot exceed 1000")
 		}
 		return start, end, fmt.Sprintf("%d-%d", start, end), nil
 	}
 	p, err := strconv.Atoi(s)
 	if err != nil || p < 1 || p > 65535 {
-		return 0, 0, "", errors.New("端口需为 1 到 65535 之间的整数")
+		return 0, 0, "", errors.New("the port must be an integer between 1 and 65535")
 	}
 	return p, p, strconv.Itoa(p), nil
 }
@@ -190,7 +190,7 @@ func normalizeForwardProto(raw string) (string, error) {
 	case "tcp udp", "tcpudp", "tcp+udp", "both", "tcp/udp":
 		return "tcp udp", nil
 	default:
-		return "", errors.New("协议仅支持 tcp、udp 或 tcp udp")
+		return "", errors.New("the protocol supports only tcp, udp or tcp udp")
 	}
 }
 
@@ -273,19 +273,19 @@ func validateLanTargetIP(raw string) (string, error) {
 	s := strings.TrimSpace(raw)
 	addr, err := netip.ParseAddr(s)
 	if err != nil || !addr.Is4() {
-		return "", errors.New("内网目标 IP 需为有效 IPv4 地址")
+		return "", errors.New("the LAN target IP must be a valid IPv4 address")
 	}
 	if pfx, gwAddr, ok := detectGatewayLANv4(); ok {
 		netAddr := pfx.Masked().Addr()
 		bcastAddr := ipv4BroadcastAddr(pfx)
 		if !pfx.Contains(addr) || addr == netAddr || addr == bcastAddr || (gwAddr.IsValid() && addr == gwAddr) {
-			return "", fmt.Errorf("内网目标 IP 需在 %s 子网内且不可为网关或广播地址", pfx)
+			return "", fmt.Errorf("the LAN target IP must be in the %s subnet and not the gateway or broadcast address", pfx)
 		}
 		return addr.String(), nil
 	}
 	b := addr.As4()
 	if b[0] != 192 || b[1] != 168 || b[3] <= 1 || b[3] == 255 {
-		return "", errors.New("内网目标 IP 需为有效的局域网主机地址（不可为网关或广播地址）")
+		return "", errors.New("the LAN target IP must be a valid LAN host address (not the gateway or broadcast address)")
 	}
 	return addr.String(), nil
 }
@@ -337,7 +337,7 @@ func checkPortForwardConflict(existing []portForwardRule, ignoreID, proto string
 			continue
 		}
 		if extStart <= oe && os <= extEnd && protosOverlap(proto, other.Proto) {
-			return fmt.Errorf("外部端口 %s 与现有规则「%s」冲突", extNorm, defaultString(other.Name, other.ID))
+			return fmt.Errorf("external port %s conflicts with the existing rule \"%s\"", extNorm, defaultString(other.Name, other.ID))
 		}
 	}
 	return nil
@@ -362,7 +362,7 @@ func findPortForwardRule(existing []portForwardRule, id string) (portForwardRule
 func (h gatewayOpsRoutes) handlePortForwardsGet(w http.ResponseWriter, r *http.Request) {
 	secs, err := h.deps.InventoryUCI(r.Context(), "firewall")
 	if err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "防火墙配置读取失败")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "failed to read the firewall configuration")
 		return
 	}
 	writeJSON(w, map[string]any{
@@ -403,13 +403,13 @@ func portForwardConfirmTarget(req portForwardReq) string {
 func (h gatewayOpsRoutes) handlePortForwardsPost(w http.ResponseWriter, r *http.Request) {
 	var req portForwardReq
 	if err := decodeJSONBody(w, r, &req, 8192); err != nil {
-		writeDecodeJSONError(w, err, "请求参数格式错误")
+		writeDecodeJSONError(w, err, "invalid request parameter format")
 		return
 	}
 	switch req.Action {
 	case "create", "update", "toggle", "delete":
 	default:
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效操作类型")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid operation type")
 		return
 	}
 	confirmTarget := portForwardConfirmTarget(req)
@@ -417,7 +417,7 @@ func (h gatewayOpsRoutes) handlePortForwardsPost(w http.ResponseWriter, r *http.
 		writeJSONStatus(w, http.StatusPreconditionRequired, map[string]any{
 			"ok":            false,
 			"code":          httpx.CodeConfirmRequired,
-			"error":         "需要二次确认",
+			"error":         "re-confirmation required",
 			"confirmOp":     "port-forward",
 			"confirmTarget": confirmTarget,
 		})
@@ -430,12 +430,12 @@ func (h gatewayOpsRoutes) handlePortForwardsPost(w http.ResponseWriter, r *http.
 
 	orig, err := safeops.Read(firewallConfigPath, safeops.MaxConfig)
 	if err != nil || len(orig) == 0 {
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "无法读取防火墙配置快照")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "cannot read the firewall configuration snapshot")
 		return
 	}
 	secs, err := h.deps.InventoryUCI(r.Context(), "firewall")
 	if err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "防火墙配置读取失败")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "failed to read the firewall configuration")
 		return
 	}
 	existing := extractPortForwards(secs)
@@ -453,28 +453,28 @@ func (h gatewayOpsRoutes) handlePortForwardsPost(w http.ResponseWriter, r *http.
 	case "delete":
 		ops, status, errMsg = buildPortForwardDeleteOps(req, existing)
 	default:
-		status, errMsg = http.StatusBadRequest, "无效操作类型"
+		status, errMsg = http.StatusBadRequest, "invalid operation type"
 	}
 	if errMsg != "" {
 		writeAPIError(w, status, apiErrorCodeForStatus(status), errMsg)
 		return
 	}
 	if !cleanUCI("firewall") {
-		writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "存在未提交的防火墙配置")
+		writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "there is uncommitted firewall configuration")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 	defer cancel()
 	after, err := stageUCI(ctx, "firewall", orig, ops)
 	if err != nil {
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "防火墙配置预检失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "firewall configuration preflight failed")
 		return
 	}
 	svc := safeops.Service{Name: "firewall"}
 	rec := &statusRecorder{ResponseWriter: w}
 	h.deps.StageConfig(rec, r, svc, svc, orig, after)
 	if rec.status == http.StatusAccepted || rec.status == http.StatusOK {
-		h.deps.RecordAudit("operation", "warn", "提交端口转发规则变更", map[string]string{
+		h.deps.RecordAudit("operation", "warn", "commit port forwarding rule changes", map[string]string{
 			"action": req.Action,
 			"target": confirmTarget,
 			"name":   strings.TrimSpace(req.Name),
@@ -487,7 +487,7 @@ func (h gatewayOpsRoutes) handlePortForwardsPost(w http.ResponseWriter, r *http.
 func buildPortForwardUpsertOps(req portForwardReq, existing []portForwardRule) ([][]string, int, string) {
 	name := strings.TrimSpace(req.Name)
 	if !pfNameRe.MatchString(name) {
-		return nil, http.StatusBadRequest, "规则名称需为 1 到 48 个常规字符"
+		return nil, http.StatusBadRequest, "the rule name must be 1 to 48 regular characters"
 	}
 	proto, err := normalizeForwardProto(req.Proto)
 	if err != nil {
@@ -495,10 +495,10 @@ func buildPortForwardUpsertOps(req portForwardReq, existing []portForwardRule) (
 	}
 	extStart, extEnd, extNorm, err := parsePortRange(req.SrcDport)
 	if err != nil {
-		return nil, http.StatusBadRequest, "外部端口无效: " + err.Error()
+		return nil, http.StatusBadRequest, "invalid external port: " + err.Error()
 	}
 	if rp, blocked := hitsReservedGatewayPort(extStart, extEnd); blocked {
-		return nil, http.StatusForbidden, fmt.Sprintf("外部端口 %d 为网关管理或核心服务保留端口，禁止转发", rp)
+		return nil, http.StatusForbidden, fmt.Sprintf("external port %d is reserved for gateway management or core services, forwarding forbidden", rp)
 	}
 	destIP, err := validateLanTargetIP(req.DestIP)
 	if err != nil {
@@ -507,10 +507,10 @@ func buildPortForwardUpsertOps(req portForwardReq, existing []portForwardRule) (
 	destPortRaw := defaultString(strings.TrimSpace(req.DestPort), extNorm)
 	intStart, intEnd, intNorm, err := parsePortRange(destPortRaw)
 	if err != nil {
-		return nil, http.StatusBadRequest, "内网端口无效: " + err.Error()
+		return nil, http.StatusBadRequest, "invalid LAN port: " + err.Error()
 	}
 	if (extEnd-extStart) > 0 && (intEnd-intStart) != (extEnd-extStart) && intStart != intEnd {
-		return nil, http.StatusBadRequest, "端口范围转发时，内网端口需与外部范围等长或为单端口"
+		return nil, http.StatusBadRequest, "for port-range forwarding, the LAN ports must match the external range length or be a single port"
 	}
 	enabled := req.Enabled == nil || *req.Enabled
 	reflection := req.Reflection == nil || *req.Reflection
@@ -518,10 +518,10 @@ func buildPortForwardUpsertOps(req portForwardReq, existing []portForwardRule) (
 	secID := ""
 	if req.Action == "update" {
 		if !uciSecIDRe.MatchString(req.ID) {
-			return nil, http.StatusBadRequest, "无效的规则标识"
+			return nil, http.StatusBadRequest, "invalid rule identifier"
 		}
 		if _, ok := findPortForwardRule(existing, req.ID); !ok {
-			return nil, http.StatusNotFound, "端口转发规则不存在"
+			return nil, http.StatusNotFound, "port forwarding rule not found"
 		}
 		secID = req.ID
 	} else {
@@ -533,7 +533,7 @@ func buildPortForwardUpsertOps(req portForwardReq, existing []portForwardRule) (
 			}
 		}
 		if secID == "" {
-			return nil, http.StatusInternalServerError, "无法分配规则标识"
+			return nil, http.StatusInternalServerError, "cannot allocate a rule identifier"
 		}
 	}
 	if enabled {
@@ -570,11 +570,11 @@ func buildPortForwardUpsertOps(req portForwardReq, existing []portForwardRule) (
 
 func buildPortForwardToggleOps(req portForwardReq, existing []portForwardRule) ([][]string, int, string) {
 	if !uciSecIDRe.MatchString(req.ID) {
-		return nil, http.StatusBadRequest, "无效的规则标识"
+		return nil, http.StatusBadRequest, "invalid rule identifier"
 	}
 	cur, ok := findPortForwardRule(existing, req.ID)
 	if !ok {
-		return nil, http.StatusNotFound, "端口转发规则不存在"
+		return nil, http.StatusNotFound, "port forwarding rule not found"
 	}
 	nextEn := !cur.Enabled
 	if req.Enabled != nil {
@@ -583,10 +583,10 @@ func buildPortForwardToggleOps(req portForwardReq, existing []portForwardRule) (
 	if nextEn {
 		s, e, norm, perr := parsePortRange(cur.SrcDport)
 		if perr != nil {
-			return nil, http.StatusBadRequest, "规则外部端口无效，无法启用"
+			return nil, http.StatusBadRequest, "the rule's external port is invalid, cannot enable"
 		}
 		if rp, blocked := hitsReservedGatewayPort(s, e); blocked {
-			return nil, http.StatusForbidden, fmt.Sprintf("外部端口 %d 为网关保留端口，禁止启用", rp)
+			return nil, http.StatusForbidden, fmt.Sprintf("external port %d is a gateway reserved port, enabling forbidden", rp)
 		}
 		if cur.Src == "wan" {
 			if cerr := checkPortForwardConflict(existing, cur.ID, cur.Proto, s, e, norm); cerr != nil {
@@ -603,10 +603,10 @@ func buildPortForwardToggleOps(req portForwardReq, existing []portForwardRule) (
 
 func buildPortForwardDeleteOps(req portForwardReq, existing []portForwardRule) ([][]string, int, string) {
 	if !uciSecIDRe.MatchString(req.ID) {
-		return nil, http.StatusBadRequest, "无效的规则标识"
+		return nil, http.StatusBadRequest, "invalid rule identifier"
 	}
 	if _, ok := findPortForwardRule(existing, req.ID); !ok {
-		return nil, http.StatusNotFound, "端口转发规则不存在"
+		return nil, http.StatusNotFound, "port forwarding rule not found"
 	}
 	return [][]string{{"delete", "firewall." + req.ID}}, http.StatusOK, ""
 }

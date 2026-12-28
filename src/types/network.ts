@@ -81,7 +81,7 @@ export type DeviceKind =
 
 export type ConnectionType = "wired-2.5g" | "wired-1g" | "wifi-7" | "wifi-6" | "tailscale" | "iot";
 
-export type AccessBand = "wired" | "5g" | "2.4g" | "iot" | "vpn";
+export type AccessBand = "wired" | "6g" | "5g" | "2.4g" | "iot" | "vpn";
 
 export type ProxyPolicy = "rule" | "direct" | "hk" | "jp" | "sg" | "tw" | "us-clean";
 
@@ -139,6 +139,7 @@ export interface ApRadioNode {
   channel24g: string;
   clients5g: number;
   clients24g: number;
+  clients6g?: number;
   clientsIot: number;
   clientsWired: number;
   online: boolean;

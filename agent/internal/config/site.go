@@ -13,10 +13,10 @@ import (
 )
 
 // DefaultSpeedNodeLabel is the neutral fallback label when site.json omits speedNodeLabel.
-const DefaultSpeedNodeLabel = "外网测速节点"
+const DefaultSpeedNodeLabel = "internet speed test node"
 
 // DefaultRouterLabel is the neutral fallback display label for the gateway host.
-const DefaultRouterLabel = "主路由本机"
+const DefaultRouterLabel = "main router (local)"
 
 // DefaultRescuePort is the default TLS port for the LAN rescue endpoint.
 const DefaultRescuePort = 4443
@@ -28,6 +28,17 @@ type APRadioRule struct {
 	UplinkNode   string `json:"uplinkNode,omitempty"`
 	Band         string `json:"band,omitempty"`
 	SSID         string `json:"ssid,omitempty"`
+}
+
+// GatewayNodeConfig describes the gateway when the agent runs on a separate app
+// host (split deployment). Gateway monitoring is read-only over SSH.
+type GatewayNodeConfig struct {
+	SSHHost        string   `json:"sshHost,omitempty"`
+	SSHUser        string   `json:"sshUser,omitempty"`
+	SSHKeyPath     string   `json:"sshKeyPath,omitempty"`
+	WANInterface   string   `json:"wanInterface,omitempty"`
+	PortInterfaces []string `json:"portInterfaces,omitempty"`
+	LANBridge      string   `json:"lanBridge,omitempty"`
 }
 
 // APNode describes a wireless access point or mesh satellite managed by this site.
@@ -59,26 +70,34 @@ type RoomMapping struct {
 // SiteConfig holds all deployment-specific network, hardware, and room topology settings.
 // Loaded from <DataDir>/site.json; defaults are strictly neutral and fail-closed with zero private values.
 type SiteConfig struct {
-	HostName         string                 `json:"hostName,omitempty"`
-	RouterLabel      string                 `json:"routerLabel,omitempty"`
-	GatewayIP        string                 `json:"gatewayIp,omitempty"`
-	LANSubnet        string                 `json:"lanSubnet,omitempty"`
-	ModemIP          string                 `json:"modemIp,omitempty"`
-	RescuePort       int                    `json:"rescuePort,omitempty"`
-	AllowedHosts     []string               `json:"allowedHosts,omitempty"`
-	SpeedHosts       []string               `json:"speedHosts,omitempty"`
-	PrivateDomains   []string               `json:"privateDomains,omitempty"`
-	ProtectedDomains []string               `json:"protectedDomains,omitempty"`
-	APNodes          []APNode               `json:"apNodes,omitempty"`
-	InfraMACs        []string               `json:"infraMacs,omitempty"`
-	InfraMACMasks    [][2]string            `json:"infraMacMasks,omitempty"`
-	RoomPresence     map[string]RoomMapping `json:"roomPresence,omitempty"`
-	DriveRoots       []DriveRoot            `json:"driveRoots,omitempty"`
-	StorageMounts    StorageMountsConfig    `json:"storageMounts,omitempty"`
-	HARecorderDB     string                 `json:"haRecorderDb,omitempty"`
-	HAStorage        string                 `json:"haStorageDir,omitempty"`
-	ProbeTargets     ProbeTargets           `json:"probeTargets,omitempty"`
-	SpeedNodeLabel   string                 `json:"speedNodeLabel,omitempty"`
+	HostName    string `json:"hostName,omitempty"`
+	RouterLabel string `json:"routerLabel,omitempty"`
+	GatewayIP   string `json:"gatewayIp,omitempty"`
+	LANSubnet   string `json:"lanSubnet,omitempty"`
+	ModemIP     string `json:"modemIp,omitempty"`
+	// SplitGateway marks a deployment where the agent runs on an app host separate
+	// from the gateway. Network-changing features stay disabled and gateway data is
+	// collected read-only over SSH (see GatewayNode).
+	SplitGateway         bool                   `json:"splitGateway,omitempty"`
+	GatewayNode          GatewayNodeConfig      `json:"gatewayNode,omitempty"`
+	AppHostIP            string                 `json:"appHostIp,omitempty"`
+	HistoryRetentionDays int                    `json:"historyRetentionDays,omitempty"`
+	StorageMaxHistoryMB  int                    `json:"storageMaxHistoryMB,omitempty"`
+	RescuePort           int                    `json:"rescuePort,omitempty"`
+	AllowedHosts         []string               `json:"allowedHosts,omitempty"`
+	SpeedHosts           []string               `json:"speedHosts,omitempty"`
+	PrivateDomains       []string               `json:"privateDomains,omitempty"`
+	ProtectedDomains     []string               `json:"protectedDomains,omitempty"`
+	APNodes              []APNode               `json:"apNodes,omitempty"`
+	InfraMACs            []string               `json:"infraMacs,omitempty"`
+	InfraMACMasks        [][2]string            `json:"infraMacMasks,omitempty"`
+	RoomPresence         map[string]RoomMapping `json:"roomPresence,omitempty"`
+	DriveRoots           []DriveRoot            `json:"driveRoots,omitempty"`
+	StorageMounts        StorageMountsConfig    `json:"storageMounts,omitempty"`
+	HARecorderDB         string                 `json:"haRecorderDb,omitempty"`
+	HAStorage            string                 `json:"haStorageDir,omitempty"`
+	ProbeTargets         ProbeTargets           `json:"probeTargets,omitempty"`
+	SpeedNodeLabel       string                 `json:"speedNodeLabel,omitempty"`
 
 	// EscapeInterface is an out-of-band management port that device restrictions never cover.
 	EscapeInterface string                   `json:"escapeInterface,omitempty"`
@@ -189,6 +208,7 @@ func (s *SiteConfig) normalize() {
 	s.GatewayIP = strings.TrimSpace(s.GatewayIP)
 	s.LANSubnet = strings.TrimSpace(s.LANSubnet)
 	s.ModemIP = strings.TrimSpace(s.ModemIP)
+	s.AppHostIP = strings.TrimSpace(s.AppHostIP)
 	if s.RescuePort <= 0 || s.RescuePort > 65535 {
 		s.RescuePort = DefaultRescuePort
 	}

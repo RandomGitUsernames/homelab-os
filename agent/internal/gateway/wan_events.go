@@ -23,13 +23,13 @@ type WANTimelineEvent struct {
 }
 
 var wanLabels = map[string]string{
-	"redial":      "PPPoE 重拨",
-	"ipv4":        "公网 IPv4 变化",
-	"prefix":      "IPv6 前缀变化",
-	"failure":     "WAN 连续探测失败",
-	"recovered":   "WAN 探测恢复",
-	"interrupted": "WAN 故障期间探测中断",
-	"gap":         "WAN 探测缺测",
+	"redial":      "PPPoE redial",
+	"ipv4":        "public IPv4 changed",
+	"prefix":      "IPv6 prefix changed",
+	"failure":     "consecutive WAN probe failures",
+	"recovered":   "WAN probe recovered",
+	"interrupted": "probe interrupted during the WAN outage",
+	"gap":         "WAN probe missing",
 }
 
 // AuditWAN converts a WANTimelineEvent into a structured audit callback invocation.

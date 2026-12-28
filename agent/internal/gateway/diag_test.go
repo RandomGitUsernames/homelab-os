@@ -83,14 +83,14 @@ func TestDiagnoseOtherDeviceDNSIsOnlySupporting(t *testing.T) {
 		f := base
 		f.DNS = dns
 		r := Diagnose(f)
-		if r.Level != "none" || !strings.Contains(r.Conclusion, "近期没有访问") {
+		if r.Level != "none" || !strings.Contains(r.Conclusion, "no recent access") {
 			t.Errorf("%s: other device's lookup decided the verdict: %s %q", name, r.Level, r.Conclusion)
 		}
 		step := r.Steps[0]
-		if step.ID != "dns" || step.Status != "none" || !strings.Contains(step.Summary, "Room-A TV近期没有查询") {
+		if step.ID != "dns" || step.Status != "none" || !strings.Contains(step.Summary, "Room-A TV this domain has not been queried recently") {
 			t.Errorf("%s: dns step %+v", name, step)
 		}
-		if !strings.Contains(strings.Join(step.Evidence, "|"), "其他设备查询 1 次") {
+		if !strings.Contains(strings.Join(step.Evidence, "|"), "Other devices queried 1 time(s)") {
 			t.Errorf("%s: supporting evidence dropped: %v", name, step.Evidence)
 		}
 	}
@@ -104,7 +104,7 @@ func TestDiagnoseOtherDeviceDNSIsOnlySupporting(t *testing.T) {
 	// The same result from the device itself still decides.
 	f = base
 	f.DNS = DiagDNS{Available: true, Queries: 1, NXDomain: true}
-	if r := Diagnose(f); r.Level != "bad" || !strings.Contains(r.Conclusion, "域名不存在") {
+	if r := Diagnose(f); r.Level != "bad" || !strings.Contains(r.Conclusion, "domain not found") {
 		t.Fatalf("%s %q", r.Level, r.Conclusion)
 	}
 }
@@ -130,16 +130,16 @@ func TestDiagnoseVerdicts(t *testing.T) {
 		level string
 		want  string
 	}{
-		{"paused", func(f *DiagFacts) { f.Ctl = ctlModePause }, "bad", "Room-A TV已被暂停上网"},
-		{"lan only", func(f *DiagFacts) { f.Ctl = ctlModeLAN }, "bad", "仅留内网"},
-		{"emergency lifts", func(f *DiagFacts) { f.Ctl, f.EmergencySec = ctlModePause, 1200 }, "ok", "链路正常"},
-		{"wan", func(f *DiagFacts) { f.WanOnline = false }, "bad", "WAN 离线"},
-		{"nxdomain", func(f *DiagFacts) { f.DNS = DiagDNS{Available: true, Queries: 1, NXDomain: true} }, "bad", "域名不存在"},
-		{"core", func(f *DiagFacts) { f.MihomoOnline, f.Conns = false, nil }, "bad", "代理内核未响应"},
-		{"reject", func(f *DiagFacts) { f.Conns[0].Chain = []string{"REJECT"}; f.Node = DiagNode{} }, "bad", "被代理规则拒绝"},
-		{"node", func(f *DiagFacts) { f.Node.DelayMs = 0 }, "bad", "出口节点 US-01 不可用"},
-		{"offline", func(f *DiagFacts) { f.Online = false; f.Conns = nil; f.Node = DiagNode{} }, "warn", "当前离线"},
-		{"no record", func(f *DiagFacts) { f.DNS = DiagDNS{Available: true}; f.Conns = nil; f.Node = DiagNode{} }, "none", "近期没有访问"},
+		{"paused", func(f *DiagFacts) { f.Ctl = ctlModePause }, "bad", "Room-A TV internet has been paused"},
+		{"lan only", func(f *DiagFacts) { f.Ctl = ctlModeLAN }, "bad", "LAN only"},
+		{"emergency lifts", func(f *DiagFacts) { f.Ctl, f.EmergencySec = ctlModePause, 1200 }, "ok", "the link is normal"},
+		{"wan", func(f *DiagFacts) { f.WanOnline = false }, "bad", "WAN offline"},
+		{"nxdomain", func(f *DiagFacts) { f.DNS = DiagDNS{Available: true, Queries: 1, NXDomain: true} }, "bad", "domain not found"},
+		{"core", func(f *DiagFacts) { f.MihomoOnline, f.Conns = false, nil }, "bad", "the proxy core is not responding"},
+		{"reject", func(f *DiagFacts) { f.Conns[0].Chain = []string{"REJECT"}; f.Node = DiagNode{} }, "bad", "denied by a proxy rule"},
+		{"node", func(f *DiagFacts) { f.Node.DelayMs = 0 }, "bad", "Egress node US-01 unavailable"},
+		{"offline", func(f *DiagFacts) { f.Online = false; f.Conns = nil; f.Node = DiagNode{} }, "warn", "currently offline"},
+		{"no record", func(f *DiagFacts) { f.DNS = DiagDNS{Available: true}; f.Conns = nil; f.Node = DiagNode{} }, "none", "no recent access"},
 	}
 	for _, tc := range cases {
 		f := ok

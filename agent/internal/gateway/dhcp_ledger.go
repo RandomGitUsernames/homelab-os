@@ -287,11 +287,11 @@ func ReadLedger(ctx context.Context, secs []InventorySection, configKnown, withP
 func (d DHCPLedger) CheckPin(ip, mac string) (int, string) {
 	for _, r := range d.Entries {
 		if r.IP == ip && r.MAC != mac {
-			return 409, fmt.Sprintf("地址 %s 已被占用或存在冲突", ip)
+			return 409, fmt.Sprintf("the address %s is occupied or conflicting", ip)
 		}
 	}
 	if !d.Sources["config"] || !d.Sources["leases"] || !d.Sources["neighbors"] {
-		return 503, "DHCP 冲突检查数据不完整"
+		return 503, "incomplete data for the DHCP conflict check"
 	}
 	return 0, ""
 }

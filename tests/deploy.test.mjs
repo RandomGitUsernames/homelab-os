@@ -56,7 +56,7 @@ for (const scenario of ["ok", "no-auth", "custom-port", "first-install", "bad-po
       }
     }
     put("app/"+stage+"/dist/index.html","new-ui");
-    put("app/"+stage+"/deploy/bin/homelab-agent-linux-amd64",newAgent);
+    put("app/"+stage+"/deploy/bin/homelab-agent-linux-arm64",newAgent);
     put("app/site.json",JSON.stringify({ gatewayIp:"192.0.2.1" }));
     if (scenario!=="no-auth") put("app/auth.json","{}");
     put("app/"+stage+"/deploy/homelab-guardian.init","#!/bin/sh\nexit 0\n");
@@ -68,7 +68,7 @@ for (const scenario of ["ok", "no-auth", "custom-port", "first-install", "bad-po
     put("alive","100 ok");
     put("proc/43/exe",newAgent);
     put("proc/42/cgroup","0::/homelab-agent\n");
-    linkSync(join(dir,"app/"+stage+"/deploy/bin/homelab-agent-linux-amd64"), join(dir,"proc/42/exe"));
+    linkSync(join(dir,"app/"+stage+"/deploy/bin/homelab-agent-linux-arm64"), join(dir,"proc/42/exe"));
     const limits={"cpu.max":goBudget("cpu.max"),"cpu.weight":goBudget("cpu.weight"),"memory.max":scenario==="unlimited"||["first-install-failed","partial-failed","stop-failed"].includes(scenario)?"max":goBudget("memory.max"),"memory.high":goBudget("memory.high"),"memory.oom.group":goBudget("memory.oom.group"),"pids.max":goBudget("pids.max")};
     for (const [key,value] of Object.entries(limits)) put("budget/"+key,value);
     const mock = `
@@ -169,7 +169,7 @@ test("installation names what the gateway lacks before touching it", () => {
   const run = (arch, missing) => spawnSync("/bin/bash", ["-c", `source "$1" gateway.example --init
     ssh(){ shift; uname(){ echo ${arch}; }; command(){ [ "$2" != "${missing}" ]; }; eval "$*"; }
     initialize_gateway`, "check", path], { env:{ PATH:"/usr/bin:/bin" }, encoding:"utf8", timeout:5000 });
-  for (const [arch, missing, message] of [["aarch64","",/x86-64, the gateway is aarch64/],["x86_64","curl",/Install curl on the gateway first/],["x86_64","",/Mount your data disk/]]) {
+  for (const [arch, missing, message] of [["riscv64","",/This build is for ARM64\/x86-64, the gateway is riscv64/],["aarch64","",/Mount your data disk/],["x86_64","curl",/Install curl on the gateway first/],["x86_64","",/Mount your data disk/]]) {
     const res = run(arch, missing);
     assert.notEqual(res.status, 0);
     assert.match(res.stderr, message);

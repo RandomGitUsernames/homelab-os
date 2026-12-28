@@ -190,7 +190,7 @@ func (a *Agent) publishTelemetryLocked() {
 		System:         sys,
 		Ports:          ports,
 		Disks:          disks,
-		Clients:        clients,
+		Clients:        filterInfraClients(a.siteConfig(), clients),
 		Docker:         dockers,
 		PrivateDomains: a.siteConfig().PrivateDomains,
 		ProxyView:      &a.siteConfig().ProxyView,
@@ -453,11 +453,11 @@ func (a *Agent) refreshAsyncMetrics() {
 	go func() {
 		defer recoverTask("async.ap")
 		defer wg.Done()
-		apMap, apOk := fetchXiaomiAPTrafficd(a.life.ctx)
+		apMap, apOk := fetchAPClients(a.life.ctx)
 		if a.life.ctx.Err() != nil {
 			return
 		}
-		a.wireless.apFailures.observe(a.sub.notify, "ap", "主 AP", apOk)
+		a.wireless.apFailures.observe(a.sub.notify, "ap", "main AP", apOk)
 		a.wireless.mu.Lock()
 		if apOk {
 			a.wireless.apClients = apMap
@@ -536,22 +536,39 @@ func formatRadioChannelLabel(r RadioTelemetry) string {
 	return "CH " + strconv.Itoa(r.Channel)
 }
 
+// filterInfraClients removes the routers' own infrastructure MACs from the
+// device list: those interfaces belong to the AP/router nodes themselves and
+// must not surface as wired clients.
+func filterInfraClients(site *config.SiteConfig, clients []ClientTelemetry) []ClientTelemetry {
+	if site == nil || len(clients) == 0 {
+		return clients
+	}
+	out := make([]ClientTelemetry, 0, len(clients))
+	for _, c := range clients {
+		if site.IsInfraMAC(c.MAC) {
+			continue
+		}
+		out = append(out, c)
+	}
+	return out
+}
+
+// nodeHasRadioIface reports whether ifname is one of the node's configured radios.
+func nodeHasRadioIface(cfgAP config.APNode, ifname string) bool {
+	if ifname == "" {
+		return false
+	}
+	for _, r := range cfgAP.Radios {
+		if r.Ifname == ifname {
+			return true
+		}
+	}
+	return false
+}
+
 func buildAPNodesTelemetry(site *config.SiteConfig, clients []ClientTelemetry, ports []PortTelemetry, radios []RadioTelemetry) []APNodeTelemetry {
 	if site == nil || len(site.APNodes) == 0 {
 		return nil
-	}
-	var ch5g, ch24g string
-	for _, r := range radios {
-		lbl := formatRadioChannelLabel(r)
-		if lbl == "" {
-			continue
-		}
-		b := strings.ToLower(r.Band)
-		if strings.Contains(b, "5") && ch5g == "" {
-			ch5g = lbl
-		} else if strings.Contains(b, "2.4") && ch24g == "" {
-			ch24g = lbl
-		}
 	}
 	portSpeedByID := make(map[string]int, len(ports))
 	for _, p := range ports {
@@ -604,7 +621,7 @@ func buildAPNodesTelemetry(site *config.SiteConfig, clients []ClientTelemetry, p
 				}
 			}
 		}
-		var c5, c24, cIot, cWired int
+		var c5, c24, c6, cIot, cWired int
 		for _, c := range clients {
 			if !c.Online || c.UplinkNode != id || site.IsInfraMAC(c.MAC) {
 				continue
@@ -612,6 +629,8 @@ func buildAPNodesTelemetry(site *config.SiteConfig, clients []ClientTelemetry, p
 			switch strings.ToLower(strings.TrimSpace(c.Band)) {
 			case "5g":
 				c5++
+			case "6g":
+				c6++
 			case "2.4g":
 				c24++
 			case "iot":
@@ -632,13 +651,40 @@ func buildAPNodesTelemetry(site *config.SiteConfig, clients []ClientTelemetry, p
 			BackhaulSignalDbm: backhaulSignal,
 			Clients5g:         c5,
 			Clients24g:        c24,
+			Clients6g:         c6,
 			ClientsIot:        cIot,
 			ClientsWired:      cWired,
-			Online:            (matched != nil && matched.Online) || (c5+c24+cIot+cWired) > 0,
+			Online:            (matched != nil && matched.Online) || (c5+c24+c6+cIot+cWired) > 0,
 		}
 		if !cfgAP.IsMesh {
-			node.Channel5g = ch5g
-			node.Channel24g = ch24g
+			// Channel labels are per node: only radios whose iface belongs to
+			// this AP count, so a second node never inherits the first one's.
+			var n5, n24 string
+			for _, r := range radios {
+				belongs := nodeHasRadioIface(cfgAP, r.Iface)
+				if !belongs {
+					// Sites without explicit radio config still resolve generic
+					// ifnames (wl0/wl1/...) to the primary AP via the classifier.
+					if u, _, _ := classifyAPIfname(site, r.Iface); u == id {
+						belongs = true
+					}
+				}
+				if !belongs {
+					continue
+				}
+				lbl := formatRadioChannelLabel(r)
+				if lbl == "" {
+					continue
+				}
+				b := strings.ToLower(r.Band)
+				if strings.Contains(b, "5") && n5 == "" {
+					n5 = lbl
+				} else if strings.Contains(b, "2.4") && n24 == "" {
+					n24 = lbl
+				}
+			}
+			node.Channel5g = n5
+			node.Channel24g = n24
 		}
 		out = append(out, node)
 	}

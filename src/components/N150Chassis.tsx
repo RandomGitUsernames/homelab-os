@@ -29,6 +29,32 @@ const jackX = (index: number) => 280 + index * 92;
 const jackY = 334;
 const repeat = (n: number, draw: (i: number) => ReactNode) => Array.from({ length: n }, (_, i) => draw(i));
 
+// chassisPortSlots maps the six physical ETH jacks to telemetry ports. Ports
+// whose id matches a jack name (ETH0..ETH5) keep that jack; the remaining
+// ports (for example gateway wan/lan names) fill the free slots, WAN first.
+export function chassisPortSlots(ports: EthernetPort[]): (EthernetPort | undefined)[] {
+  const slots: (EthernetPort | undefined)[] = Array.from({ length: 6 }, () => undefined);
+  const jackIds = rearKeys.slice(1);
+  const placed = new Set<EthernetPort>();
+  for (const p of ports) {
+    const idx = jackIds.findIndex((id) => id.toLowerCase() === p.id.toLowerCase());
+    if (idx >= 0) {
+      slots[idx] = p;
+      placed.add(p);
+    }
+  }
+  const rank = (p: EthernetPort) => (p.role === "WAN1" ? 0 : 1);
+  const rest = ports.filter((p) => !placed.has(p)).sort((a, b) => rank(a) - rank(b));
+  let next = 0;
+  for (const p of rest) {
+    while (next < 6 && slots[next] !== undefined) next += 1;
+    if (next >= 6) break;
+    slots[next] = p;
+    next += 1;
+  }
+  return slots;
+}
+
 // Precompute the 20 curved vent cutouts as rotated subpaths so the cover plate punches real
 // evenodd holes over the fan well — zero SVG <clipPath> and zero CSS filter inside 3D WebKit layers.
 const ventBase: Array<[string, number[]]> = [
@@ -278,6 +304,7 @@ type PanelProps = {
   artPrefix?: string;
 };
 function Face({ front, ports, io, online, still, artPrefix }: PanelProps & { front: boolean; still?: boolean }) {
+  const slotPorts = chassisPortSlots(ports);
   const hit = (id: string, x: number, y: number, w: number, h: number, art: ReactNode) => (
     <g key={id} transform={`translate(${x} ${y})`} className={still ? undefined : "bk-hit"}>
       {front && artPrefix ? <g id={`${artPrefix}-${frontKeys.indexOf(id)}`}>{art}</g> : art}
@@ -498,19 +525,20 @@ function Face({ front, ports, io, online, still, artPrefix }: PanelProps & { fro
               <path d="M-12 9L-6 15M10 11L13 7" stroke="#bcbfc4" strokeWidth="3" />
             </>,
           )}
-          {rearKeys.slice(1).map((id, i) =>
-            hit(
+          {rearKeys.slice(1).map((id, i) => {
+            const slot = slotPorts[i];
+            return hit(
               id,
               jackX(i),
               jackY,
               91,
               83,
               <>
-                <text y="-46">{id}</text>
-                <Jack port={ports.find((p) => p.id === id)} still={still} />
+                <text y="-46">{(slot?.id ?? id).toUpperCase()}</text>
+                <Jack port={slot} still={still} />
               </>,
-            ),
-          )}
+            );
+          })}
           <use href="#bk-screw" transform="translate(682 387) rotate(-13) scale(1.14)" />
         </>
       )}
@@ -616,6 +644,7 @@ function N150InteractiveChassis({ view, rpm, manual = false, onCamera, select, .
       observer.disconnect();
     };
   }, [stage]);
+  const slotPorts = chassisPortSlots(props.ports);
   return (
     <div className="bk-drawing" data-visible={visible} role="group" tabIndex={0} ref={stage} {...controls}
       aria-label={tr("机箱，拖动或用方向键旋转，轻点顶盖俯视，回车切换正背面，Home 键回正")}>
@@ -624,7 +653,7 @@ function N150InteractiveChassis({ view, rpm, manual = false, onCamera, select, .
         <SideRails />
         <ChassisLead id="DC-12V" kind="dc" {...powerJack} spread={-37} plugged={props.online} />
         {rearKeys.slice(1).map((id, index) => {
-          const port = props.ports.find(p => p.id.toUpperCase() === id);
+          const port = slotPorts[index];
           const up = props.online && linked(port);
           return (
             <ChassisLead
@@ -635,7 +664,7 @@ function N150InteractiveChassis({ view, rpm, manual = false, onCamera, select, .
               y={jackY - 4}
               spread={(index - 2.5) * 10}
               plugged={up}
-              isWan={id === "ETH0"}
+              isWan={index === 0 && port?.role === "WAN1"}
               rxMbps={up && port?.ratesValid ? port.rxMbps : undefined}
               txMbps={up && port?.ratesValid ? port.txMbps : undefined}
             />
@@ -660,6 +689,7 @@ function N150InteractiveChassis({ view, rpm, manual = false, onCamera, select, .
 export function N150Chassis(props: ChassisProps) {
   if (typeof props.size === "number") {
     const { size, ports, leads = false } = props;
+    const slotPorts = chassisPortSlots(ports ?? []);
     const pose = presetPose("rear", 0);
     const boxH = leads ? Math.round(size * 0.58) : size / 2;
     const { transform, project } = framePose(pose, size, boxH, leads);
@@ -674,7 +704,7 @@ export function N150Chassis(props: ChassisProps) {
             <>
               <ChassisLead id="DC-12V" kind="dc" {...powerJack} spread={-37} plugged={online} staticProject={staticProject} />
               {rearKeys.slice(1).map((id, index) => {
-                const port = ports?.find(p => p.id.toUpperCase() === id);
+                const port = slotPorts[index];
                 const up = online && linked(port);
                 return (
                   <ChassisLead
@@ -685,7 +715,7 @@ export function N150Chassis(props: ChassisProps) {
                     y={jackY - 4}
                     spread={(index - 2.5) * 10}
                     plugged={up}
-                    isWan={id === "ETH0"}
+                    isWan={index === 0 && port?.role === "WAN1"}
                     rxMbps={up && port?.ratesValid ? port.rxMbps : undefined}
                     txMbps={up && port?.ratesValid ? port.txMbps : undefined}
                     staticProject={staticProject}

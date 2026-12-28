@@ -62,7 +62,7 @@ func TestBridgeSyncHydrateAndRoutes(t *testing.T) {
 		IP:     "192.0.2.119",
 		Name:   "Test Box",
 		Kind:   "online",
-		Detail: "设备上线",
+		Detail: "device online",
 	}})
 	SyncAlias(h, "02:00:00:00:01:03", "Lab Box")
 	SyncSpeedHistoryJSON(h, []byte(`[{"id":"sp1","type":"wan","tsMs":1700000000000,"downMbps":500,"upMbps":50,"latencyMs":8,"jitterMs":1,"target":"isp"}]`))

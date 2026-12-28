@@ -56,7 +56,7 @@ func RunWANWorker(siteJSON string) error {
 		return nil
 	}
 	// An entry can still be in the directory while its test server is down.
-	if err := output.Encode(WANEvent{Phase: "retry", Message: "主节点响应超时，正在优选自动测速节点..."}); err != nil {
+	if err := output.Encode(WANEvent{Phase: "retry", Message: "the primary node timed out, selecting an automatic speed test node..."}); err != nil {
 		return err
 	}
 	return testWANServer(output, site, meter, true)
@@ -77,7 +77,7 @@ func isCampusSpeedServer(s *speedtest.Server) bool {
 		return false
 	}
 	text := strings.ToLower(s.Sponsor + " " + s.Name)
-	for _, kw := range []string{"university", "college", "school", "campus", "edu", "大学", "学院", "校园"} {
+	for _, kw := range []string{"university", "college", "school", "campus", "edu", "University", "College", "Campus"} {
 		if strings.Contains(text, kw) {
 			return true
 		}
@@ -88,9 +88,9 @@ func isCampusSpeedServer(s *speedtest.Server) bool {
 // Chinese carriers peer poorly with each other, so a server inside the user's own
 // network is the only fair measure of the line. Elsewhere the nearest server is fine.
 var cnCarriers = [][]string{
-	{"china telecom", "chinanet", "ctcc", "电信"},
-	{"china unicom", "cncgroup", "联通"},
-	{"china mobile", "cmcc", "移动"},
+	{"china telecom", "chinanet", "ctcc", "Telecom"},
+	{"china unicom", "cncgroup", "Unicom"},
+	{"china mobile", "cmcc", "Move"},
 }
 
 func containsAny(text string, words []string) bool {
@@ -186,7 +186,7 @@ func testWANServer(output *json.Encoder, site config.SpeedTestConfig, meter *Tra
 	}
 	_ = output.Encode(WANEvent{
 		Phase:       "ping",
-		Message:     "已连接 " + label + "，准备开始下载测速...",
+		Message:     "Connected " + label + ", preparing to start the download speed test...",
 		SpeedSample: model.SpeedSample{Ms: server.Latency.Milliseconds()},
 	})
 	return MeasureWAN(server, isp, meter, output)
@@ -315,7 +315,7 @@ func RunWAN(parent context.Context, deps RunWANDeps, progress func(WANEvent)) (m
 		if err := parent.Err(); err != nil {
 			return model.SpeedTestResult{}, false, err
 		}
-		return deps.LoadLast(), false, errors.New("已有测速或探测正在进行中，请稍候")
+		return deps.LoadLast(), false, errors.New("a speed test or probe is already running, please wait")
 	}
 	defer deps.ReleaseSlot()
 	ctx, cancel := context.WithTimeout(parent, 60*time.Second)
@@ -351,7 +351,7 @@ func RunWAN(parent context.Context, deps RunWANDeps, progress func(WANEvent)) (m
 		cancel()
 	}
 	if waitErr := cmd.Wait(); ctx.Err() != nil || waitErr != nil || err != nil || result == nil || !result.HasResult {
-		return deps.LoadLast(), false, errors.New("外网测速未完成，请稍后重试")
+		return deps.LoadLast(), false, errors.New("the internet speed test has not finished, please retry later")
 	}
 	deps.SaveResult(*result)
 	err = deps.AppendHistory(*result, down, up)

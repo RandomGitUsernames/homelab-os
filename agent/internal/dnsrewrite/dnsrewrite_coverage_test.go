@@ -551,7 +551,7 @@ func TestStoreChangeComprehensivePaths(t *testing.T) {
 	if err := s.SaveState(State{Entries: full}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Change(ctx, DNSRewrite{Domain: "overflow.example", A: "192.0.2.250"}, false, now); err == nil || !strings.Contains(err.Error(), "最多") {
+	if _, err := s.Change(ctx, DNSRewrite{Domain: "overflow.example", A: "192.0.2.250"}, false, now); err == nil || !strings.Contains(err.Error(), "at most") {
 		t.Fatalf("expected max entries error, got %v", err)
 	}
 	// Reset to 1 entry for rollback & failure tests.
@@ -696,7 +696,7 @@ func TestStoreRestoreLockedAndRebuildPaths(t *testing.T) {
 	if err := s.SaveState(State{Entries: next, Previous: &prev, Attempts: 3}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.Rebuild(ctx); err == nil || !strings.Contains(err.Error(), "人工检查") {
+	if err := s.Rebuild(ctx); err == nil || !strings.Contains(err.Error(), "manual checking") {
 		t.Fatalf("expected Attempts>=3 error, got %v", err)
 	}
 

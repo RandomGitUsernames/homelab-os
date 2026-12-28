@@ -240,7 +240,7 @@ export function normalizeClients(
       alias || (hostname && hostname !== ip ? hostname : inferred.smartName || ip || model || mac);
 
     const band: AccessBand | undefined =
-      c.band === "wired" || c.band === "5g" || c.band === "2.4g" || c.band === "iot" || c.band === "vpn"
+      c.band === "wired" || c.band === "6g" || c.band === "5g" || c.band === "2.4g" || c.band === "iot" || c.band === "vpn"
         ? c.band
         : undefined;
     const uplinkNodeId = typeof c.uplinkNode === "string" && c.uplinkNode.trim() ? c.uplinkNode.trim() : undefined;
@@ -252,7 +252,7 @@ export function normalizeClients(
           : "wired-1g"
         : band === "iot"
           ? "iot"
-          : band === "5g"
+          : band === "5g" || band === "6g"
             ? "wifi-7"
             : band === "2.4g"
               ? "wifi-6"
@@ -361,7 +361,7 @@ export function normalizePorts(
     if (!idTrim) continue;
     const status = lp.status === "up-2.5g" || lp.status === "up-1g" || lp.status === "down" ? lp.status : "down";
     const peerName = status !== "down" ? inferPortPeer(idTrim) : undefined;
-    const meta = defaultPortMeta(idTrim, peerName, wanOnline);
+    const meta = defaultPortMeta(idTrim, peerName, wanOnline, lp.role === "wan" || idTrim.toLowerCase() === "eth0");
     const duplex = lp.duplex === "Full" || lp.duplex === "Half" ? lp.duplex : "--";
     const speedNum = finiteNum(lp.speedMbps);
     const crcNum = finiteNum(lp.crcErrors);
@@ -398,6 +398,7 @@ export function buildDynamicApNodes(
 
   const countBands = (attached: ClientDevice[]) => ({
     clients5g: attached.filter((c) => c.band === "5g").length,
+    clients6g: attached.filter((c) => c.band === "6g").length,
     clients24g: attached.filter((c) => c.band === "2.4g").length,
     clientsIot: attached.filter((c) => c.band === "iot").length,
     clientsWired: attached.filter((c) => c.band === "wired").length,
@@ -428,6 +429,7 @@ export function buildDynamicApNodes(
         channel24g: cleanStr(raw.channel24g),
         clients5g: finiteNum(raw.clients5g) ?? counts.clients5g,
         clients24g: finiteNum(raw.clients24g) ?? counts.clients24g,
+        clients6g: finiteNum(raw.clients6g) ?? counts.clients6g,
         clientsIot: finiteNum(raw.clientsIot) ?? counts.clientsIot,
         clientsWired: finiteNum(raw.clientsWired) ?? counts.clientsWired,
         online: typeof raw.online === "boolean" ? raw.online : attached.length > 0,

@@ -121,13 +121,13 @@ func StageUCI(ctx context.Context, name string, before []byte, ops [][]string, u
 func SafeopsErrorMessage(err error, fallback string) string {
 	switch {
 	case errors.Is(err, safeops.ErrBusy):
-		return "已有网络变更待处理"
+		return "there is a pending network change"
 	case errors.Is(err, safeops.ErrDrift):
-		return "配置已在其他位置变更，未覆盖"
+		return "the configuration was changed elsewhere, not overwritten"
 	case errors.Is(err, safeops.ErrStale):
-		return "变更已过期或尚未完成校验"
+		return "the change expired or verification has not completed"
 	case errors.Is(err, safeops.ErrManual):
-		return "原配置已写回，服务恢复需人工检查"
+		return "the original configuration was written back, service recovery needs manual checking"
 	default:
 		return fallback
 	}
@@ -141,11 +141,11 @@ func cmdOutputTimeout(d time.Duration, name string, args ...string) ([]byte, err
 
 func StageConfig(w http.ResponseWriter, r *http.Request, old, next safeops.Service, before, after []byte, h ConfigHooks) {
 	if h.InstalledRouter == nil || !h.InstalledRouter() || h.GuardianAlive == nil || !h.GuardianAlive() || r.Context().Err() != nil {
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "保护服务暂不可用")
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "the protection service is unavailable")
 		return
 	}
 	if old.Name != "nikki" && !CleanUCI(old.Name, h.uciOutput) {
-		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "存在未提交的配置")
+		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "there is uncommitted configuration")
 		return
 	}
 	st := h.StoreFactory()
@@ -153,14 +153,14 @@ func StageConfig(w http.ResponseWriter, r *http.Request, old, next safeops.Servi
 	if err != nil {
 		log.Printf("stageConfig apply failed (%s): %v", old.Name, err)
 		if id != "" {
-			text, level, _ := h.RecoverConfig(st, id, old.Name, "配置写入失败")
+			text, level, _ := h.RecoverConfig(st, id, old.Name, "configuration write failed")
 			if h.SetAuditOutcome != nil {
-				h.SetAuditOutcome(r.Context(), "写入失败，"+text, level)
+				h.SetAuditOutcome(r.Context(), "write failed, "+text, level)
 			}
-			httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "配置写入失败，"+text)
+			httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "configuration write failed, "+text)
 			return
 		}
-		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, SafeopsErrorMessage(err, "配置变更应用失败"))
+		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, SafeopsErrorMessage(err, "failed to apply the configuration change"))
 		return
 	}
 	rollback, failMsg, failCode, failErrCode := true, "", http.StatusServiceUnavailable, httpx.CodeServiceUnavailable
@@ -168,9 +168,9 @@ func StageConfig(w http.ResponseWriter, r *http.Request, old, next safeops.Servi
 		if !rollback {
 			return
 		}
-		text, level, _ := h.RecoverConfig(st, id, old.Name, "变更未通过校验")
+		text, level, _ := h.RecoverConfig(st, id, old.Name, "the change did not pass verification")
 		if h.SetAuditOutcome != nil {
-			h.SetAuditOutcome(r.Context(), "未通过校验，"+text, level)
+			h.SetAuditOutcome(r.Context(), "did not pass verification, "+text, level)
 		}
 		if failMsg != "" {
 			httpx.WriteAPIError(w, failCode, failErrCode, failMsg+"，"+text)
@@ -187,7 +187,7 @@ func StageConfig(w http.ResponseWriter, r *http.Request, old, next safeops.Servi
 		}
 	}
 	if err != nil || ctx.Err() != nil || r.Context().Err() != nil || !h.WaitMihomoHealthy(4*time.Second) || st.Ready(id) != nil {
-		failMsg = "服务校验失败"
+		failMsg = "service verification failed"
 		return
 	}
 	deadline := time.NewTimer(h.verifyTimeout())
@@ -199,14 +199,14 @@ func StageConfig(w http.ResponseWriter, r *http.Request, old, next safeops.Servi
 		case <-r.Context().Done():
 			return
 		case <-deadline.C:
-			failMsg = "线路校验失败"
+			failMsg = "line verification failed"
 			return
 		case <-tick.C:
 		}
 	}
 	p, err := st.Pending()
 	if err != nil || p.ID != id || p.Remaining < 3 || !p.Ready {
-		failMsg, failCode, failErrCode = "确认窗口已过期", http.StatusConflict, httpx.CodeConflict
+		failMsg, failCode, failErrCode = "the confirmation window expired", http.StatusConflict, httpx.CodeConflict
 		return
 	}
 	rollback = false
@@ -227,7 +227,7 @@ func RegisterRecoveryRoutes(mux *http.ServeMux, hooksFn func() ConfigHooks) {
 
 func HandleRecoveryGet(w http.ResponseWriter, _ *http.Request, h ConfigHooks) {
 	if h.InstalledRouter == nil || !h.InstalledRouter() {
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "仅限网关")
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "gateway only")
 		return
 	}
 	st := h.StoreFactory()
@@ -238,7 +238,7 @@ func HandleRecoveryGet(w http.ResponseWriter, _ *http.Request, h ConfigHooks) {
 	}
 	p, err := st.Pending()
 	if err != nil {
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "请检查恢复记录")
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "please check the restore record")
 		return
 	}
 	httpx.WriteJSON(w, map[string]any{
@@ -253,7 +253,7 @@ func HandleRecoveryGet(w http.ResponseWriter, _ *http.Request, h ConfigHooks) {
 
 func HandleRecoveryPost(w http.ResponseWriter, r *http.Request, h ConfigHooks) {
 	if h.InstalledRouter == nil || !h.InstalledRouter() {
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "仅限网关")
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "gateway only")
 		return
 	}
 	var cmd struct {
@@ -261,7 +261,7 @@ func HandleRecoveryPost(w http.ResponseWriter, r *http.Request, h ConfigHooks) {
 		Action string `json:"action"`
 	}
 	if httpx.DecodeJSONBody(w, r, &cmd, 4096) != nil || len(cmd.ID) != 32 {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效变更")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid change")
 		return
 	}
 	st := h.StoreFactory()
@@ -271,50 +271,50 @@ func HandleRecoveryPost(w http.ResponseWriter, r *http.Request, h ConfigHooks) {
 	case "confirm":
 		handleRecoveryConfirm(w, r, st, cmd.ID, h)
 	default:
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效操作")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid operation")
 	}
 }
 
 func handleRecoveryUndo(w http.ResponseWriter, r *http.Request, st *safeops.Store, id string, h ConfigHooks) {
 	p, err := st.Pending()
 	if err != nil || p.ID != id || !p.Ready {
-		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "变更不存在或仍在处理")
+		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "the change does not exist or is still processing")
 		return
 	}
-	if text, _, ok := h.RecoverConfig(st, id, p.Name, "手动还原"); !ok {
+	if text, _, ok := h.RecoverConfig(st, id, p.Name, "manual restore"); !ok {
 		if h.SetAuditOutcome != nil {
-			h.SetAuditOutcome(r.Context(), "，手动还原失败", "warn")
+			h.SetAuditOutcome(r.Context(), ", manual restoration failed", "warn")
 		}
 		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, text)
 		return
 	}
 	if h.SetAuditOutcome != nil {
-		h.SetAuditOutcome(r.Context(), "，已手动还原", "warn")
+		h.SetAuditOutcome(r.Context(), ", manually restored", "warn")
 	}
-	httpx.WriteJSON(w, map[string]any{"ok": false, "rolledBack": true, "error": "已还原"})
+	httpx.WriteJSON(w, map[string]any{"ok": false, "rolledBack": true, "error": "restored"})
 }
 
 func handleRecoveryConfirm(w http.ResponseWriter, r *http.Request, st *safeops.Store, id string, h ConfigHooks) {
 	p, err := st.Pending()
 	if err != nil || p.ID != id || !p.Ready {
-		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "变更已过期")
+		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "the change expired")
 		return
 	}
 	if !h.GuardianAlive() || !h.GuardianVerify(id) || !h.WaitMihomoHealthy(2*time.Second) || r.Context().Err() != nil {
-		text, _, _ := h.RecoverConfig(st, id, p.Name, "确认时线路校验失败")
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "线路校验失败，"+text)
+		text, _, _ := h.RecoverConfig(st, id, p.Name, "line verification failed at confirmation")
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "line verification failed, "+text)
 		return
 	}
 	if err = st.Confirm(id); err != nil {
 		log.Printf("handleRecoveryConfirm failed (%s): %v", p.Name, err)
-		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, SafeopsErrorMessage(err, "确认网络变更失败"))
+		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, SafeopsErrorMessage(err, "failed to confirm the network change"))
 		return
 	}
 	if h.AuditSettled != nil {
-		h.AuditSettled(id, p.Name, "变更已确认保留", "info")
+		h.AuditSettled(id, p.Name, "the change is confirmed and kept", "info")
 	}
 	if h.SetAuditOutcome != nil {
-		h.SetAuditOutcome(r.Context(), "，已确认保留", "info")
+		h.SetAuditOutcome(r.Context(), ", confirmed and kept", "info")
 	}
 	out := map[string]any{"ok": true}
 	switch p.Name {
@@ -350,11 +350,11 @@ func NetworkChangesMiddleware(next http.Handler, hooksFn func() ConfigHooks) htt
 			case slot <- struct{}{}:
 				defer func() { <-slot }()
 			default:
-				httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "网络配置正在变更")
+				httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "the network configuration is changing")
 				return
 			}
 			if h.InstalledRouter != nil && h.InstalledRouter() && safeops.Installed(nil).HasPending() {
-				httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "请先处理待确认的网络变更")
+				httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "please handle the pending network change first")
 				return
 			}
 		}

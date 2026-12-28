@@ -93,7 +93,7 @@ export function MoreButton({ open, count, onClick }: { open: boolean; count: num
 }
 
 export function gatewayTime(seconds: number) {
-  return new Date(seconds * 1000).toLocaleString("zh-CN", {
+  return new Date(seconds * 1000).toLocaleString("en-US", {
     month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false,
   });
 }

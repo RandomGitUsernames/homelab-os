@@ -41,7 +41,7 @@ const (
 
 var (
 	// ErrProxySpeedBusy indicates the shared speed job cgroup slot is currently held.
-	ErrProxySpeedBusy = errors.New("已有测速或探测正在进行中，请稍候")
+	ErrProxySpeedBusy = errors.New("a speed test or probe is already running, please wait")
 
 	proxyMetaURL  = "https://speed.cloudflare.com/meta"
 	proxyTraceURL = "https://speed.cloudflare.com/cdn-cgi/trace"
@@ -784,10 +784,10 @@ func RunProxy(parent context.Context, deps RunProxyDeps, cfg ProxyWorkerConfig, 
 		return ProxyRunResult{}, waitErr
 	}
 	if result == nil {
-		return ProxyRunResult{}, errors.New("代理测速未返回结果")
+		return ProxyRunResult{}, errors.New("the proxy speed test returned no result")
 	}
 	if result.Down.Aborted || result.Up.Aborted {
-		return ProxyRunResult{}, errors.New("代理测速超时")
+		return ProxyRunResult{}, errors.New("proxy speed test timed out")
 	}
 	return *result, nil
 }

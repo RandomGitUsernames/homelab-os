@@ -166,6 +166,7 @@ export interface LiveTelemetryPayload {
     channel24g?: string;
     clients5g?: number;
     clients24g?: number;
+    clients6g?: number;
     clientsIot?: number;
     clientsWired?: number;
     online?: boolean;
@@ -197,6 +198,7 @@ export interface LiveTelemetryPayload {
   };
   ports: Array<{
     id: string;
+    role?: string;
     status: "up-2.5g" | "up-1g" | "down";
     speedMbps: number;
     duplex: string;
@@ -377,12 +379,13 @@ export function inferGatewayIp(reported?: string, subnet?: string): string | und
 export function defaultPortMeta(
   id: string,
   peerName?: string,
-  wanOnline?: boolean
+  wanOnline?: boolean,
+  isWan?: boolean
 ): Pick<EthernetPort, "role" | "label" | "connectedTo" | "zone" | "vlanLabel" | "cableNote"> {
-  if (id.toLowerCase() === "eth0") {
+  if (isWan || id.toLowerCase() === "eth0") {
     return {
       role: "WAN1",
-      label: "ETH0 / WAN",
+      label: id.toLowerCase() === "wan" ? "WAN" : `${id.toUpperCase()} / WAN`,
       connectedTo: wanOnline ? tr("上联 WAN (PPPoE)") : undefined,
       zone: "external",
       vlanLabel: "WAN",

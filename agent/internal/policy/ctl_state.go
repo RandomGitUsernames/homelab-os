@@ -27,22 +27,22 @@ const (
 )
 
 var (
-	ErrUnavailable = errors.New("仅限网关")
-	ErrDisarmed    = errors.New("管控写入尚未开放")
-	ErrImmune      = errors.New("网关、接入点与当前操作设备不可限制")
-	ErrOperator    = errors.New("无法确认当前操作设备")
-	ErrFull        = errors.New("受限设备数量已达上限")
-	ErrTicket      = errors.New("确认已失效，请重新操作")
-	ErrBusy        = errors.New("正在处理另一项变更，请重试")
-	ErrKernel      = errors.New("内核状态未知，请重试解除")
-	ErrGuardLost   = errors.New("限制已全部解除，管理入口保护未能保留")
+	ErrUnavailable = errors.New("gateway only")
+	ErrDisarmed    = errors.New("control writes are not open yet")
+	ErrImmune      = errors.New("the gateway, access points and the current operating device cannot be restricted")
+	ErrOperator    = errors.New("cannot verify the current operating device")
+	ErrFull        = errors.New("the restricted device count reached the limit")
+	ErrTicket      = errors.New("the confirmation expired, please perform the operation again")
+	ErrBusy        = errors.New("another change is being processed, please retry")
+	ErrKernel      = errors.New("kernel state unknown, please retry lifting")
+	ErrGuardLost   = errors.New("all restrictions were lifted, but management-entrance protection could not be kept")
 )
 
 const (
 	LoadTimeout   = 5 * time.Second
 	DeleteTimeout = 3 * time.Second
 	ListTimeout   = 2 * time.Second
-	UnsavedLift   = "变更未能保存，重启后可能恢复旧限制"
+	UnsavedLift   = "the change could not be saved, old restrictions may return after reboot"
 	PhasePending  = "pending"
 	PhaseApplied  = "applied"
 	PhaseConfirm  = "confirmed"
@@ -385,18 +385,18 @@ func (c *ControlPlane) Load() {
 		// a crash between the two deletes. If the journal cannot be removed or
 		// the unlink is not durable, keep the marker so the next boot retries.
 		if err := os.Remove(c.path); err != nil && !os.IsNotExist(err) {
-			c.loadErr = "上次确认未完成，无法丢弃未确认限制"
+			c.loadErr = "the last confirmation did not complete; cannot discard unconfirmed restrictions"
 			return
 		}
 		if c.writeFile == nil {
 			if d, err := os.Open(filepath.Dir(c.path)); err != nil {
-				c.loadErr = "上次确认未完成，无法确认丢弃已落盘"
+				c.loadErr = "the last confirmation did not complete; cannot confirm discarding persisted state"
 				return
 			} else {
 				syncErr := d.Sync()
 				d.Close()
 				if syncErr != nil {
-					c.loadErr = "上次确认未完成，无法确认丢弃已落盘"
+					c.loadErr = "the last confirmation did not complete; cannot confirm discarding persisted state"
 					return
 				}
 			}
@@ -404,10 +404,10 @@ func (c *ControlPlane) Load() {
 		// Journal discard is already durable; never restore the marker on Sync
 		// failure or the next boot would try to discard a missing ctl.json again.
 		if err := c.retireConfirming(false); err != nil {
-			c.loadErr = "上次确认未完成，清理标记失败"
+			c.loadErr = "the last confirmation did not complete; failed to clean the marker"
 			return
 		}
-		c.loadErr = "上次确认未完成，已放弃未确认限制"
+		c.loadErr = "the last confirmation did not complete; unconfirmed restrictions were discarded"
 		return
 	}
 	b, err := safeops.Read(c.path, 64<<10)
@@ -416,7 +416,7 @@ func (c *ControlPlane) Load() {
 	}
 	var st Persist
 	if json.Unmarshal(b, &st) != nil {
-		c.loadErr = "管控记录损坏"
+		c.loadErr = "control records corrupted"
 		return
 	}
 	kept := st.Entries[:0]

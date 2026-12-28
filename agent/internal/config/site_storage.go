@@ -245,11 +245,17 @@ func (s *SiteConfig) RescuePortNumber() int {
 
 // RescueAddr returns "<GatewayIP>:<RescuePort>" when configured, or "127.0.0.1:<RescuePort>".
 func (s *SiteConfig) RescueAddr() string {
-	gw := "127.0.0.1"
-	if s != nil && s.GatewayIP != "" {
-		gw = s.GatewayIP
+	// The rescue endpoint must bind on the machine running the agent: in a split
+	// deployment that is the app host (AppHostIP), not the remote gateway.
+	host := "127.0.0.1"
+	if s != nil {
+		if ip := strings.TrimSpace(s.AppHostIP); ip != "" {
+			host = ip
+		} else if s.GatewayIP != "" {
+			host = s.GatewayIP
+		}
 	}
-	return net.JoinHostPort(gw, strconv.Itoa(s.RescuePortNumber()))
+	return net.JoinHostPort(host, strconv.Itoa(s.RescuePortNumber()))
 }
 
 // HostDisplayName returns HostName if configured, otherwise the OS hostname or a neutral fallback.

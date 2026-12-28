@@ -11,6 +11,7 @@ import (
 
 type rawPortRead struct {
 	name     string
+	role     string // "wan" for the configured uplink interface, "lan" otherwise
 	state    string
 	speed    int
 	speedOK  bool
@@ -27,6 +28,10 @@ type rawPortRead struct {
 func readSysfsPorts() ([]rawPortRead, map[string]bool) {
 	reads := make([]rawPortRead, 0, 6)
 	present := make(map[string]bool, 6)
+	wanName := "eth0"
+	if s := activeSite(); s != nil {
+		wanName = s.WANInterfaceName()
+	}
 	for i := 0; i < 6; i++ {
 		name := fmt.Sprintf("eth%d", i)
 		base := filepath.Join("/sys/class/net", name)
@@ -46,8 +51,13 @@ func readSysfsPorts() ([]rawPortRead, map[string]bool) {
 		rxB, rxErr := strconv.ParseUint(readTrim(filepath.Join(base, "statistics/rx_bytes")), 10, 64)
 		txB, txErr := strconv.ParseUint(readTrim(filepath.Join(base, "statistics/tx_bytes")), 10, 64)
 		crc, crcErr := strconv.ParseUint(readTrim(filepath.Join(base, "statistics/rx_crc_errors")), 10, 64)
+		role := "lan"
+		if name == "eth0" || name == wanName {
+			role = "wan"
+		}
 		reads = append(reads, rawPortRead{
 			name:     name,
+			role:     role,
 			state:    state,
 			speed:    speed,
 			speedOK:  speedOK,
@@ -66,7 +76,29 @@ func readSysfsPorts() ([]rawPortRead, map[string]bool) {
 
 func (a *Agent) samplePortsNow() {
 	// Read all /sys/class/net files completely OUTSIDE domain locks so slow NIC/sysfs calls never block telemetry.
-	reads, present := readSysfsPorts()
+	var reads []rawPortRead
+	var present map[string]bool
+	if splitGateway() {
+		// Split deployment: the chassis belongs to the remote gateway.
+		reads, present = remotePortReads(activeSite())
+		if reads == nil {
+			// Gateway fetch failed: keep the last known port state and baselines.
+			return
+		}
+		a.rates.mu.Lock()
+		stale := len(reads) > 0 && !reads[0].sampleAt.After(a.rates.lastRemoteSample)
+		if !stale {
+			a.rates.lastRemoteSample = reads[0].sampleAt
+		}
+		a.rates.mu.Unlock()
+		if stale {
+			// Every 2s tick re-consumes the same cached gateway batch; applying
+			// it twice would compute dt=0 and clear the live rates.
+			return
+		}
+	} else {
+		reads, present = readSysfsPorts()
+	}
 	applyPortReads(a, reads, present, time.Now())
 }
 
@@ -81,7 +113,11 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 			delete(a.rates.prevPortSamples, k)
 		}
 	}
-	if !present["eth0"] {
+	wanName := ""
+	if s := activeSite(); s != nil {
+		wanName = s.WANInterfaceName()
+	}
+	if !present[wanName] {
 		a.rates.wanRatePending = true
 	}
 	for _, rd := range reads {
@@ -92,7 +128,7 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 		if linkUp {
 			if prev, ok := a.rates.prevPortSamples[rd.name]; ok {
 				dt := rd.sampleAt.Sub(prev.ts).Seconds()
-				if rd.name == "eth0" {
+				if rd.role == "wan" {
 					if dt > 0.2 && prev.rxValid && prev.txValid && rd.rxOK && rd.txOK {
 						nextRates := appendRate(a.rates.wanRates, rd.sampleAt, dt, rd.txB, rd.rxB, prev.txB, prev.rxB)
 						a.rates.wanRates = nextRates
@@ -109,13 +145,13 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 					txDelta = rd.txB - prev.txB
 					txDeltaValid = true
 				}
-				// Match live_rates.go (dt > 0.2 && dt <= 6) for instantaneous Mbps validity
-				if dt > 0.2 && dt <= 6 && rxDeltaValid && txDeltaValid {
+				// Match live_rates.go validity window for instantaneous Mbps.
+				if dt > 0.2 && dt <= rateDtCeiling() && rxDeltaValid && txDeltaValid {
 					ratesValid = true
 					rxMbps = round3(float64(rxDelta) * 8.0 / 1e6 / dt)
 					txMbps = round3(float64(txDelta) * 8.0 / 1e6 / dt)
 				}
-			} else if rd.name == "eth0" {
+			} else if rd.role == "wan" {
 				// First sample after startup, disconnect, or vanish establishes baseline only.
 				a.rates.wanRatePending = true
 			}
@@ -133,7 +169,7 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 		} else {
 			// Link down: drop baseline so no rates are reported while down and reconnection re-baselines cleanly
 			delete(a.rates.prevPortSamples, rd.name)
-			if rd.name == "eth0" {
+			if rd.role == "wan" {
 				a.rates.wanRatePending = true
 			}
 		}
@@ -162,6 +198,7 @@ func applyPortReads(a *Agent, reads []rawPortRead, present map[string]bool, now 
 		}
 		ports = append(ports, PortTelemetry{
 			ID:         rd.name,
+			Role:       rd.role,
 			Status:     status,
 			SpeedMbps:  speedPtr,
 			Duplex:     rd.duplex,

@@ -184,7 +184,7 @@ func writeRegistryError(w http.ResponseWriter, err error) {
 		errors.Is(err, registry.ErrInvalidHost), errors.Is(err, registry.ErrInvalidIP):
 		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, err.Error())
 	default:
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存宿主机服务失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to save the host service")
 	}
 }
 
@@ -240,7 +240,7 @@ func (h servicesRoutes) handleServices(w http.ResponseWriter, r *http.Request) {
 	case http.MethodPost:
 		var in registry.UpsertInput
 		if err := decodeJSONBody(w, r, &in, 8192); err != nil {
-			writeDecodeJSONError(w, err, "请求格式错误")
+			writeDecodeJSONError(w, err, "invalid request format")
 			return
 		}
 		actor := actorFromRequest(r)
@@ -250,11 +250,11 @@ func (h servicesRoutes) handleServices(w http.ResponseWriter, r *http.Request) {
 		}
 		svc, outcome, err := h.store().Upsert(in, actor, h.hostContext(), time.Now())
 		if err != nil {
-			auditServiceOp(h.a, "operation", src, "upsert", actor.TokenID, clientIP(r), in.HostKind, in.ID, "rejected", mcp.ClassifyServiceErr(err), "登记宿主机服务未执行", "info")
+			auditServiceOp(h.a, "operation", src, "upsert", actor.TokenID, clientIP(r), in.HostKind, in.ID, "rejected", mcp.ClassifyServiceErr(err), "host service registration not executed", "info")
 			writeRegistryError(w, err)
 			return
 		}
-		auditServiceOp(h.a, "operation", src, "upsert", actor.TokenID, clientIP(r), svc.Host.Key(), svc.ID, outcome, "", fmt.Sprintf("登记宿主机服务 %s (%s/%d)", svc.Name, svc.Proto, svc.Port), "info")
+		auditServiceOp(h.a, "operation", src, "upsert", actor.TokenID, clientIP(r), svc.Host.Key(), svc.ID, outcome, "", fmt.Sprintf("register host service %s (%s/%d)", svc.Name, svc.Proto, svc.Port), "info")
 		writeJSON(w, map[string]any{
 			"ok":        true,
 			"outcome":   outcome,
@@ -278,17 +278,17 @@ func (h servicesRoutes) handleServiceBind(w http.ResponseWriter, r *http.Request
 		ExpectedRevision int64  `json:"expectedRevision"`
 	}
 	if err := decodeJSONBody(w, r, &body, 4096); err != nil {
-		writeDecodeJSONError(w, err, "请求格式错误")
+		writeDecodeJSONError(w, err, "invalid request format")
 		return
 	}
 	actor := actorFromRequest(r)
 	svc, err := h.store().Bind(body.ID, body.HostKind, body.MAC, body.ExpectedRevision, actor, h.hostContext(), time.Now())
 	if err != nil {
-		auditServiceOp(h.a, "operation", "console", "bind", actor.TokenID, clientIP(r), body.HostKind, body.ID, "rejected", mcp.ClassifyServiceErr(err), "绑定宿主机服务未执行", "info")
+		auditServiceOp(h.a, "operation", "console", "bind", actor.TokenID, clientIP(r), body.HostKind, body.ID, "rejected", mcp.ClassifyServiceErr(err), "host service binding not executed", "info")
 		writeRegistryError(w, err)
 		return
 	}
-	auditServiceOp(h.a, "operation", "console", "bind", actor.TokenID, clientIP(r), svc.Host.Key(), svc.ID, "bound", "", fmt.Sprintf("绑定宿主机服务 %s 到 %s", svc.Name, svc.Host.Key()), "info")
+	auditServiceOp(h.a, "operation", "console", "bind", actor.TokenID, clientIP(r), svc.Host.Key(), svc.ID, "bound", "", fmt.Sprintf("bind host service %s to %s", svc.Name, svc.Host.Key()), "info")
 	writeJSON(w, map[string]any{"ok": true, "service": svc})
 }
 
@@ -302,17 +302,17 @@ func (h servicesRoutes) handleServiceDelete(w http.ResponseWriter, r *http.Reque
 		ExpectedRevision int64  `json:"expectedRevision"`
 	}
 	if err := decodeJSONBody(w, r, &body, 4096); err != nil {
-		writeDecodeJSONError(w, err, "请求格式错误")
+		writeDecodeJSONError(w, err, "invalid request format")
 		return
 	}
 	actor := actorFromRequest(r)
 	removed, err := h.store().Delete(body.ID, body.ExpectedRevision, actor)
 	if err != nil {
-		auditServiceOp(h.a, "operation", "console", "delete", actor.TokenID, clientIP(r), "", body.ID, "rejected", mcp.ClassifyServiceErr(err), "删除宿主机服务未执行", "info")
+		auditServiceOp(h.a, "operation", "console", "delete", actor.TokenID, clientIP(r), "", body.ID, "rejected", mcp.ClassifyServiceErr(err), "host service deletion not executed", "info")
 		writeRegistryError(w, err)
 		return
 	}
-	auditServiceOp(h.a, "operation", "console", "delete", actor.TokenID, clientIP(r), removed.Host.Key(), removed.ID, "deleted", "", fmt.Sprintf("删除宿主机服务 %s (%s/%d)", removed.Name, removed.Proto, removed.Port), "notice")
+	auditServiceOp(h.a, "operation", "console", "delete", actor.TokenID, clientIP(r), removed.Host.Key(), removed.ID, "deleted", "", fmt.Sprintf("delete host service %s (%s/%d)", removed.Name, removed.Proto, removed.Port), "notice")
 	writeJSON(w, map[string]any{"ok": true})
 }
 
@@ -391,7 +391,7 @@ func (b aiBackend) Overview(_ context.Context) mcp.OverviewSummary {
 	for _, p := range ports {
 		if isPortUpStatus(p.Status) {
 			portsUp++
-		} else if strings.EqualFold(p.ID, "eth0") {
+		} else if p.Role == "wan" || strings.EqualFold(p.ID, "eth0") {
 			wanPortDown = true
 		}
 	}
@@ -578,7 +578,7 @@ func (b aiBackend) GetDevice(_ context.Context, req mcp.DeviceGetRequest, actor 
 	wantMAC := auth.NormalizeMAC(req.MAC)
 	wantIP := strings.TrimSpace(req.IP)
 	if wantMAC == "" && wantIP == "" {
-		return mcp.DeviceDetailResult{}, errors.New("请提供 mac、ip 或 gateway=true")
+		return mcp.DeviceDetailResult{}, errors.New("please provide mac, ip or gateway=true")
 	}
 	if wantMAC != "" && !actorAllowsHost(actor, registry.HostKindDevice, wantMAC) {
 		return mcp.DeviceDetailResult{}, registry.ErrHostForbidden
@@ -622,7 +622,7 @@ func (b aiBackend) GetDevice(_ context.Context, req mcp.DeviceGetRequest, actor 
 			}, nil
 		}
 	}
-	return mcp.DeviceDetailResult{}, errors.New("未找到匹配设备")
+	return mcp.DeviceDetailResult{}, errors.New("no matching device found")
 }
 
 func (b aiBackend) ListServices(_ context.Context, filter registry.ListFilter, actor registry.Actor) ([]registry.ResolvedService, error) {

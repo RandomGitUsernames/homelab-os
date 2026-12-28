@@ -124,7 +124,7 @@ func (b *DeviceBook) Path() string {
 
 func (b *DeviceBook) saveLocked() error {
 	if b.corrupt {
-		return errors.New("control-devices.json 已损坏并备份，为防止覆盖历史设备角色已拒绝写入")
+		return errors.New("control-devices.json was corrupted and backed up; write refused to avoid overwriting historical device roles")
 	}
 	if b.path == "" {
 		return nil
@@ -156,7 +156,7 @@ func (b *DeviceBook) setRoleLocked(mac, role string) error {
 		delete(b.Roles, mac)
 	} else {
 		if _, ok := b.Roles[mac]; !ok && len(b.Roles) >= MaxKnownDevices {
-			return errors.New("标签数量已达上限")
+			return errors.New("the tag count reached the limit")
 		}
 		b.Roles[mac] = role
 	}
@@ -168,7 +168,7 @@ func (b *DeviceBook) setRoleLocked(mac, role string) error {
 func (b *DeviceBook) SetRole(mac, role string) error {
 	mac = UpperMAC(mac)
 	if mac == "" || (role != "" && !validRoles[role]) {
-		return errors.New("无效参数")
+		return errors.New("invalid parameters")
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -207,7 +207,7 @@ func (b *DeviceBook) knowLocked(mac string) {
 // is not empty, labels it in the same write.
 func (b *DeviceBook) Trust(mac, role string) error {
 	if mac = UpperMAC(mac); mac == "" || (role != "" && !validRoles[role]) {
-		return errors.New("无效参数")
+		return errors.New("invalid parameters")
 	}
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -352,12 +352,12 @@ func (c *ControlPlane) ObserveDevices(clients []model.ClientTelemetry) {
 		}
 		if !b.announced[mac] && len(b.announced) < MaxKnownDevices {
 			b.announced[mac] = true
-			title := "发现未确认设备"
+			title := "found an unconfirmed device"
 			if randomNotice && n.RandomMAC {
-				title = "发现使用私有 MAC 的陌生设备"
+				title = "found an unknown device using a private MAC"
 			}
 			c.notify("device", mac, title, cl.Alias)
-			c.recordAudit("device", "notice", "发现陌生设备 "+n.Name, map[string]string{"target": mac, "ip": n.IP})
+			c.recordAudit("device", "notice", "found an unknown device "+n.Name, map[string]string{"target": mac, "ip": n.IP})
 		}
 		// A full list keeps what it has: the rest wait in the audit log and are
 		// picked up once a place is free, without rewriting the file each sample.

@@ -258,10 +258,10 @@ func (h *History) AuditContainerChanges(now time.Time, stats map[string]StatSamp
 		if Protection(name) != "" {
 			level = "critical"
 		}
-		recordAudit("container", level, "容器 "+name+" 已停止运行", map[string]string{"container": name})
+		recordAudit("container", level, "Container "+name+" stopped", map[string]string{"container": name})
 	}
 	for _, name := range started {
-		recordAudit("container", "info", "容器 "+name+" 开始运行", map[string]string{"container": name})
+		recordAudit("container", "info", "Container "+name+" started", map[string]string{"container": name})
 	}
 }
 
@@ -278,7 +278,7 @@ func (h *History) AuditContainerHealth(list []model.DockerTelemetry, recordAudit
 		bad := strings.Contains(low, "unhealthy") || strings.HasPrefix(low, "restarting")
 		seen[c.Name] = true
 		if bad && !h.unwell[c.Name] && recordAudit != nil {
-			recordAudit("container", "warn", "容器 "+c.Name+" 状态异常", map[string]string{"container": c.Name, "status": c.Uptime})
+			recordAudit("container", "warn", "Container "+c.Name+" abnormal status", map[string]string{"container": c.Name, "status": c.Uptime})
 		}
 		if bad {
 			h.unwell[c.Name] = true

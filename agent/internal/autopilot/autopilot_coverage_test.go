@@ -416,7 +416,7 @@ func TestCycleSyncFreezeRecoveryAndTriage(t *testing.T) {
 	e.freezeReason = ""
 	e.mu.Unlock()
 	e.RunCycle(context.Background(), true, false, false)
-	if !e.Snapshot().Frozen || !strings.Contains(e.Snapshot().FreezeReason, "独立主机同时探测失败") {
+	if !e.Snapshot().Frozen || !strings.Contains(e.Snapshot().FreezeReason, "independent hosts failed probing") {
 		t.Fatalf("expected global freeze on >=3 host failures, got frozen=%v reason=%q", e.Snapshot().Frozen, e.Snapshot().FreezeReason)
 	}
 
@@ -595,7 +595,7 @@ func TestWanISPClassificationAndCachePaths(t *testing.T) {
 		{"", "", "AS4837", "unicom", "China Unicom"},
 		{"", "", "AS9808", "mobile", "China Mobile"},
 		{"ChinaNet Backbone", "", "", "telecom", "China Telecom"},
-		{"中国联通", "", "", "unicom", "China Unicom"},
+		{"China Unicom", "", "", "unicom", "China Unicom"},
 		{"CMCC Broadband", "", "", "mobile", "China Mobile"},
 		{"Example Fiber", "", "", "other", "Example Fiber"},
 		{"", "Example Org", "", "other", "Example Org"},

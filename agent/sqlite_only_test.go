@@ -73,7 +73,7 @@ func TestSQLiteOnlyNoNDJSONAndHydrate(t *testing.T) {
 		IP:     "192.0.2.119",
 		Name:   "Test Mac",
 		Kind:   "online",
-		Detail: "设备上线",
+		Detail: "device online",
 	}})
 
 	// Also seed a 10-day-old hourly row in SQLite to verify bounded RAM (not pinned in tc.hourly)

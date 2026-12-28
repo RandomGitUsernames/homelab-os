@@ -155,7 +155,7 @@ export function rateWindow(samples: RateSample[], at: number, width: number) {
   };
 }
 
-const HOUR_LABEL_FMT = new Intl.DateTimeFormat("zh-CN", {
+const HOUR_LABEL_FMT = new Intl.DateTimeFormat("en-US", {
   hour: "2-digit",
   minute: "2-digit",
   hour12: false,

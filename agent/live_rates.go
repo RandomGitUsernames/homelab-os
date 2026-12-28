@@ -156,8 +156,18 @@ func (a *Agent) restoreRates() {
 	summary.ProxyRatePending = len(summary.ProxyRates) > 0
 }
 
+// rateDtCeiling bounds how stale a port sample may be and still count as a
+// live rate. Remote gateway reads run on a slower cadence than local sysfs
+// sampling, so split deployments accept a wider window.
+func rateDtCeiling() float64 {
+	if splitGateway() {
+		return 30
+	}
+	return 6
+}
+
 func appendRate(series []RateSample, now time.Time, dt float64, tx, rx, prevTx, prevRx uint64) []RateSample {
-	if dt < 0.2 || dt > 6 || tx < prevTx || rx < prevRx {
+	if dt < 0.2 || dt > rateDtCeiling() || tx < prevTx || rx < prevRx {
 		return nil
 	}
 	series = recentRates(series, rateCapacity-1)
@@ -196,9 +206,9 @@ type WANHour = model.WANHour
 
 func (a *Agent) recordWAN(t int64, sys SystemTelemetry) []WANHour {
 	if !a.rates.wanProbeAt.IsZero() && a.rates.wanProbeOnline != sys.WanOnline {
-		label := "WAN 断线"
+		label := "WAN disconnected"
 		if sys.WanOnline {
-			label = "WAN 已恢复"
+			label = "WAN recovered"
 		}
 		a.sub.notify.publish("wan", "wan", label, "")
 	}

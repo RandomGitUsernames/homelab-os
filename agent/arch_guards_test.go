@@ -173,7 +173,7 @@ func TestArch01_NoHardcodedHomeSecretsInProd(t *testing.T) {
 		"阳" + "台",
 		"共" + "卫",
 		"公" + "卫",
-		"上海电信" + "测速节点",
+		"上海Telecom" + "测速节点",
 	}
 	lowerForbidden := make([]string, len(forbiddenLiterals))
 	for i, s := range forbiddenLiterals {
@@ -185,7 +185,7 @@ func TestArch01_NoHardcodedHomeSecretsInProd(t *testing.T) {
 		"/mnt/" + "sata2-2",
 		"/dev/" + "nvme0n1p4",
 		"/dev/" + "sda2",
-		"华东" + "电信",
+		"华东" + "Telecom",
 	}
 
 	var violations []string

@@ -204,7 +204,7 @@ func securityMiddleware(next http.Handler) http.Handler {
 				next.ServeHTTP(w, r)
 				return
 			}
-			writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeSiteConfigCorrupt, "站点配置文件损坏，已拒绝访问")
+			writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeSiteConfigCorrupt, "the site configuration file is corrupted, access refused")
 			return
 		}
 		// Bound non-upload mutating request bodies to protect router RAM.
@@ -257,7 +257,7 @@ func securityMiddleware(next http.Handler) http.Handler {
 				w.Header().Set("Retry-After", strconv.Itoa(retrySec))
 				writeJSONStatus(w, http.StatusTooManyRequests, map[string]any{
 					"ok":            false,
-					"error":         "外网测速过于频繁，请稍后再试",
+					"error":         "internet speed tests are too frequent, please retry later",
 					"retryAfterSec": retrySec,
 				})
 				return

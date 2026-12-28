@@ -208,21 +208,21 @@ func buildDiskTargets(site *config.SiteConfig, nvmeTemp, sataTemp float64, sataS
 	var targets []diskTargetSpec
 	if priMount != "" {
 		targets = append(targets, diskTargetSpec{
-			id: "nvme-docker", name: stringOrDefault(site.StorageMounts.PrimaryLabel, "主应用数据盘"), model: nvmeModel,
+			id: "nvme-docker", name: stringOrDefault(site.StorageMounts.PrimaryLabel, "primary application data disk"), model: nvmeModel,
 			mount: priMount, dev: priDev, fs: stringOrDefault(site.StorageMounts.PrimaryFS, "ext4"),
 			role: site.StorageMounts.PrimaryRole, tempC: nvmeTemp, state: "active",
 		})
 	}
 	if secMount != "" {
 		targets = append(targets, diskTargetSpec{
-			id: "sata-data", name: stringOrDefault(site.StorageMounts.SecondaryLabel, "辅助数据盘"), model: sataModel,
+			id: "sata-data", name: stringOrDefault(site.StorageMounts.SecondaryLabel, "auxiliary data disk"), model: sataModel,
 			mount: secMount, dev: secDev, fs: stringOrDefault(site.StorageMounts.SecondaryFS, "exFAT"),
 			role: site.StorageMounts.SecondaryRole, tempC: sataTemp, state: sataState,
 		})
 	}
 	if ovlMount != "" {
 		targets = append(targets, diskTargetSpec{
-			id: "nvme-overlay", name: stringOrDefault(site.StorageMounts.OverlayLabel, "系统 Overlay"), model: nvmeModel,
+			id: "nvme-overlay", name: stringOrDefault(site.StorageMounts.OverlayLabel, "System overlay"), model: nvmeModel,
 			mount: ovlMount, dev: ovlDev, fs: stringOrDefault(site.StorageMounts.OverlayFS, "ext4"),
 			role: site.StorageMounts.OverlayRole, tempC: nvmeTemp, state: "active",
 		})

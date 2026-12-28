@@ -3,6 +3,7 @@ package hardware
 import (
 	"context"
 	"errors"
+	"homelab-agent/internal/homezone"
 	"net/http"
 	"os"
 	"regexp"
@@ -15,7 +16,7 @@ import (
 )
 
 var (
-	cstZone  = time.FixedZone("Asia/Shanghai", 8*3600)
+	cstZone  = homezone.Zone
 	macRegex = regexp.MustCompile(`^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$`)
 )
 
@@ -33,10 +34,10 @@ type ToolExecFunc func(context.Context, ToolCmd) ([]byte, error)
 
 // Sentinel errors mapped from the host command runner.
 var (
-	ErrToolTimeout     = errors.New("执行超时，已停止")
-	ErrToolBusy        = errors.New("同类任务正在运行")
-	ErrToolOverflow    = errors.New("输出超出上限，已停止")
-	ErrToolUnavailable = errors.New("诊断任务环境不可用")
+	ErrToolTimeout     = errors.New("execution timed out, stopped")
+	ErrToolBusy        = errors.New("a task of the same kind is running")
+	ErrToolOverflow    = errors.New("output exceeded the limit, stopped")
+	ErrToolUnavailable = errors.New("the diagnostic task environment is unavailable")
 )
 
 // MapToolErr maps host sentinel errors to hardware package sentinel errors.

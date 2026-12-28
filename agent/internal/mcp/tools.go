@@ -357,7 +357,7 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 	case "homelab_upsert_service":
 		if !tok.HasScope(auth.ScopeRegistryWrite) {
 			s.emitAudit(AuditEvent{
-				Category: "security", Level: "warn", Summary: "MCP 服务登记权限不足",
+				Category: "security", Level: "warn", Summary: "insufficient permission to register MCP services",
 				TokenID: tok.ID, Source: "mcp", Tool: params.Name, Result: "rejected", ErrorKind: "scope_denied",
 			})
 			return toolTextResult(req.ID, map[string]any{"error": "insufficient scope: registry:write required"}, true, modern)
@@ -370,7 +370,7 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 		if err != nil {
 			kind := ClassifyServiceErr(err)
 			s.emitAudit(AuditEvent{
-				Category: "operation", Level: "info", Summary: "MCP 登记宿主机服务未执行",
+				Category: "operation", Level: "info", Summary: "MCP host service registration not executed",
 				TokenID: tok.ID, Source: "mcp", Tool: params.Name,
 				Host: in.HostKind, Result: "rejected", ErrorKind: kind,
 			})
@@ -378,7 +378,7 @@ func (s *Server) handleToolCall(ctx context.Context, req rpcRequest, tok *auth.T
 		}
 		s.emitAudit(AuditEvent{
 			Category: "operation", Level: "info",
-			Summary: fmt.Sprintf("MCP 登记宿主机服务 %s (%s/%d)", svc.Name, svc.Proto, svc.Port),
+			Summary: fmt.Sprintf("MCP registered host service %s (%s/%d)", svc.Name, svc.Proto, svc.Port),
 			TokenID: tok.ID, Source: "mcp", Tool: params.Name,
 			Host: svc.Host.Key(), ServiceID: svc.ID, Result: outcome,
 		})

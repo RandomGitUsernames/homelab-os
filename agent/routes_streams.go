@@ -75,7 +75,7 @@ func (h streamsRoutes) handleSpeedtestStream(w http.ResponseWriter, r *http.Requ
 		flusher.Flush()
 	}
 
-	sendSSE(map[string]any{"phase": "ping", "message": "正在连接" + a.siteConfig().SpeedNodeDisplayLabel() + "..."})
+	sendSSE(map[string]any{"phase": "ping", "message": "connecting" + a.siteConfig().SpeedNodeDisplayLabel() + "..."})
 	stopHB := make(chan struct{})
 	hbDone := make(chan struct{})
 	go func() {
@@ -105,9 +105,9 @@ func (h streamsRoutes) handleSpeedtestStream(w http.ResponseWriter, r *http.Requ
 	<-hbDone
 	if err != nil {
 		log.Printf("streams: wan speedtest failed: %v", err)
-		msg := "外网测速未完成，请稍后重试"
-		if strings.Contains(err.Error(), "正在进行中") {
-			msg = "已有测速或探测正在进行中，请稍候"
+		msg := "the internet speed test has not finished, please retry later"
+		if strings.Contains(err.Error(), "in progress") {
+			msg = "a speed test or probe is already running, please wait"
 		}
 		sendSSE(map[string]any{"phase": "error", "error": msg})
 	} else {
@@ -185,7 +185,7 @@ func (h streamsRoutes) handleProxySpeedtestStream(w http.ResponseWriter, r *http
 			defer restore()
 			proxyURL, proxyErr := readNikkiMixedProxyURL()
 			if proxyErr != nil || proxyURL == nil {
-				sendSSE(map[string]any{"phase": "error", "error": "无法解析本地 Nikki 代理地址，已中止测速防止误走直连"})
+				sendSSE(map[string]any{"phase": "error", "error": "cannot resolve the local Nikki proxy address, the speed test was aborted to avoid going direct by mistake"})
 				return
 			}
 			cfg := gw.ProxyWorkerConfig{
@@ -213,7 +213,7 @@ func (h streamsRoutes) handleProxySpeedtestStream(w http.ResponseWriter, r *http
 			}
 			if runErr != nil {
 				log.Printf("streams: proxy speedtest failed: %v", runErr)
-				msg := "代理测速未完成，请稍后重试"
+				msg := "the proxy speed test has not finished, please retry later"
 				if errors.Is(runErr, gw.ErrProxySpeedBusy) {
 					msg = gw.ErrProxySpeedBusy.Error()
 				}

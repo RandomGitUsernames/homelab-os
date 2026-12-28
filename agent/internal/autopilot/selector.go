@@ -84,10 +84,10 @@ func (e *Engine) recomputeAndActuate(ctx context.Context, now time.Time) {
 					recProto = bak.ID
 					recNode = bak.NodeName
 					if pPrim.HardDownConfirmed {
-						reason = fmt.Sprintf("%s 连续确认不可达，同机切至已验证的 %s", prim.Label, bak.Label)
+						reason = fmt.Sprintf("%s confirmed unreachable repeatedly, switching to the verified %s on the same host", prim.Label, bak.Label)
 						hardDead = prim.NodeName // strictly confirmed-dead protocol's NodeName!
 					} else {
-						reason = fmt.Sprintf("%s 低于 %s 及格线 (%.0fms / %.1fMbps)，同机切至 %s", prim.Label, reqKey, pPrim.WarmTTFBMs, pPrim.WarmBodyMbps, bak.Label)
+						reason = fmt.Sprintf("%s below the %s passing line (%.0fms / %.1fMbps), switching to %s on the same host", prim.Label, reqKey, pPrim.WarmTTFBMs, pPrim.WarmBodyMbps, bak.Label)
 					}
 				}
 			} else {
@@ -100,7 +100,7 @@ func (e *Engine) recomputeAndActuate(ctx context.Context, now time.Time) {
 				if primVerified && primPasses >= 2 {
 					recProto = prim.ID
 					recNode = prim.NodeName
-					reason = fmt.Sprintf("%s 已恢复达标，优雅切回主协议", prim.Label)
+					reason = fmt.Sprintf("%s recovered to passing, gracefully switching back to the primary protocol", prim.Label)
 				}
 			}
 		}
@@ -162,7 +162,7 @@ func (e *Engine) executeSingleProtocolSwitch(startGen uint64, hostID, groupName,
 			Target:  groupName,
 			From:    fromNode,
 			To:      toNode,
-			Reason:  "协议切换校验失败，已取消依赖操作: " + err.Error(),
+			Reason:  "protocol switch verification failed, dependent operations cancelled: " + err.Error(),
 			Applied: false,
 		})
 		e.savePersistedBestEffortLocked()
@@ -285,16 +285,16 @@ func selectPinnedLaneTarget(ls LaneSpec, cur string, hostByGroup map[string]*Hos
 	// P0-A: a pinned lane never blindly migrates into an unverified host!
 	if cur == ls.PinnedHost {
 		if hst := hostByGroup[ls.PinnedHost]; hst != nil && (hst.Status == "down" || hst.Status == "config_error") {
-			return ls.PinnedHost, "固定主机异常，按策略保持锁定不漂移至机场"
+			return ls.PinnedHost, "the fixed host is abnormal, policy keeps it locked without drifting to the airport"
 		} else if hst != nil && hst.Status == "unknown" {
-			return ls.PinnedHost, "固定绑定主机，等待首次采样完成"
+			return ls.PinnedHost, "fixed to the bound host, waiting for the first sample"
 		}
-		return ls.PinnedHost, "固定绑定主机，出口保持不变"
+		return ls.PinnedHost, "fixed to the bound host, egress unchanged"
 	}
 	if isVerifiedHostInMap(hostByGroup, ls.PinnedHost, ls.EligibilityKey, now) {
-		return ls.PinnedHost, "切回已验证的固定主机"
+		return ls.PinnedHost, "switch back to the verified fixed host"
 	}
-	return cur, "固定主机暂未通过验证，保持当前安全状态"
+	return cur, "the fixed host has not passed verification yet, keeping the current safe state"
 }
 
 func (e *Engine) selectSyncWithCoreTargetLocked(ls LaneSpec, mode, cur string, hostByGroup map[string]*HostState, now time.Time) (string, string) {
@@ -316,22 +316,22 @@ func (e *Engine) selectSyncWithCoreTargetLocked(ls LaneSpec, mode, cur string, h
 		}
 	}
 	if isSelfHosted && (coreActual == cur || isVerifiedHostInMap(hostByGroup, coreActual, "core", now)) {
-		return coreActual, fmt.Sprintf("跟随核心自建主机 %s", coreActual)
+		return coreActual, fmt.Sprintf("following the core self-hosted host %s", coreActual)
 	}
 	if canHoldHostInMap(hostByGroup, cur, "core", now) && cur != "" && !e.isPublicFallback(cur) {
-		return cur, fmt.Sprintf("核心目标暂未就绪，保持已验证自建主机 %s", cur)
+		return cur, fmt.Sprintf("the core target is not ready yet, keeping the verified self-hosted host %s", cur)
 	}
 	for _, cand := range ls.PriorityHosts {
 		if isVerifiedHostInMap(hostByGroup, cand, "core", now) {
-			return cand, fmt.Sprintf("切至已验证自建主机 %s (永不漂移至机场)", cand)
+			return cand, fmt.Sprintf("switching to the verified self-hosted host %s (never drifts to the airport)", cand)
 		}
 	}
-	return cur, "自建主机均未通过验证，按安全策略拒绝切往机场"
+	return cur, "no self-hosted host passed verification, switching to the airport refused by security policy"
 }
 
 func selectPriorityLaneTarget(ls LaneSpec, lst *LaneState, cur string, hostByGroup map[string]*HostState, now time.Time) (rec, reason, hardDead string) {
 	rec = cur
-	reason = "当前节点健康达标"
+	reason = "the current node is healthy"
 	curIdx := -1
 	for i, cand := range ls.PriorityHosts {
 		if cand == cur {
@@ -349,11 +349,11 @@ func selectPriorityLaneTarget(ls LaneSpec, lst *LaneState, cur string, hostByGro
 		}
 	}
 	if best == "" {
-		return rec, "所有候选节点暂未就绪，保持当前选择", ""
+		return rec, "no candidate node is ready yet, keeping the current selection", ""
 	}
 	if cur == "" || curIdx == -1 {
 		if isVerifiedHostInMap(hostByGroup, best, ls.EligibilityKey, now) {
-			return best, fmt.Sprintf("初始化选择已验证节点 %s", best), ""
+			return best, fmt.Sprintf("initial selection of the verified node %s", best), ""
 		}
 		return rec, reason, ""
 	}
@@ -362,12 +362,12 @@ func selectPriorityLaneTarget(ls LaneSpec, lst *LaneState, cur string, hostByGro
 		if hst := hostByGroup[cur]; hst != nil && !hst.UnknownLeaf && hst.ActiveProtocol != "" {
 			actP := hst.Protocols[hst.ActiveProtocol]
 			if actP.HardDownConfirmed {
-				reason = fmt.Sprintf("%s 连续探测不可达，切至 %s", cur, best)
+				reason = fmt.Sprintf("%s unreachable on consecutive probes, switching to %s", cur, best)
 				hardDead = actP.NodeName // P0-B: strictly confirmed-dead protocol's own NodeName!
 			} else if !actP.Reachable {
-				reason = fmt.Sprintf("%s 探测失败，切至 %s", cur, best)
+				reason = fmt.Sprintf("%s probe failed, switching to %s", cur, best)
 			} else {
-				reason = fmt.Sprintf("%s 低于及格线 (TTFB %.0fms / %.1fMbps)，切至 %s", cur, actP.WarmTTFBMs, actP.WarmBodyMbps, best)
+				reason = fmt.Sprintf("%s below the passing line (TTFB %.0fms / %.1fMbps), switching to %s", cur, actP.WarmTTFBMs, actP.WarmBodyMbps, best)
 			}
 		}
 		return rec, reason, hardDead
@@ -385,19 +385,19 @@ func selectPriorityLaneTarget(ls LaneSpec, lst *LaneState, cur string, hostByGro
 			}
 		}
 		if !inCooldown && (bestHost == nil || passes >= 3) {
-			return best, fmt.Sprintf("高优先级节点 %s 连续达标且冷却结束，优雅回切", best), ""
+			return best, fmt.Sprintf("the high-priority node %s passed consecutively and the cooldown ended, gracefully switching back", best), ""
 		}
 		if inCooldown {
-			return cur, fmt.Sprintf("%s 已恢复，等待防抖冷却结束再回切", best), ""
+			return cur, fmt.Sprintf("%s recovered; waiting for the debounce cooldown before switching back", best), ""
 		}
-		return cur, fmt.Sprintf("%s 恢复确认中 (%d/3)，暂稳在 %s", best, passes, cur), ""
+		return cur, fmt.Sprintf("%s recovery confirming (%d/3), staying on %s for now", best, passes, cur), ""
 	}
 	if hst := hostByGroup[cur]; hst != nil && !hst.UnknownLeaf && hst.ActiveProtocol != "" {
 		actP := hst.Protocols[hst.ActiveProtocol]
 		if actP.WarmValid {
-			return cur, fmt.Sprintf("达标稳定 (TTFB %.0fms / %.1fMbps)", actP.WarmTTFBMs, actP.WarmBodyMbps), ""
+			return cur, fmt.Sprintf("passing and stable (TTFB %.0fms / %.1fMbps)", actP.WarmTTFBMs, actP.WarmBodyMbps), ""
 		}
-		return cur, "等待热连接样本验证", ""
+		return cur, "waiting for hot-connection sample verification", ""
 	}
 	return cur, reason, ""
 }
@@ -479,7 +479,7 @@ func (e *Engine) actuateLaneSwitch(startGen uint64, laneID, groupName, cur, rec,
 			Target:  groupName,
 			From:    cur,
 			To:      rec,
-			Reason:  "切换校验失败: " + err.Error(),
+			Reason:  "switch verification failed: " + err.Error(),
 			Applied: false,
 		})
 		e.savePersistedBestEffortLocked()
@@ -573,7 +573,7 @@ func (e *Engine) verifyCanActuateLocked(startGen uint64, laneID, groupName, expe
 					Target:  groupName,
 					From:    expectedFrom,
 					To:      g.Now,
-					Reason:  "写入前检测到外部手动变更，已中止本次切换",
+					Reason:  "an external manual change was detected before writing, the switch was aborted",
 					Applied: false,
 				})
 				e.savePersistedBestEffortLocked()
@@ -619,7 +619,7 @@ func (e *Engine) recordDryRunEvent(groupName, from, to, reason string, now time.
 		Target:  groupName,
 		From:    from,
 		To:      to,
-		Reason:  "[观测模拟] " + reason,
+		Reason:  "[observe simulation] " + reason,
 		Applied: false,
 	})
 	e.savePersistedBestEffortLocked()

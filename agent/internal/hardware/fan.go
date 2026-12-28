@@ -174,7 +174,7 @@ func (fc *FanController) rememberStartLocked(dir string) error {
 	}
 	v, ok := ReadSysfsInt(dir + "/pwm1_auto_start")
 	if !ok || v < 0 || v > 255 {
-		return errors.New("无法备份 BIOS 起步 PWM")
+		return errors.New("cannot back up the BIOS startup PWM")
 	}
 	if fc.guardianEnabled() && fc.hooks.CachePWM != nil {
 		if err := fc.hooks.CachePWM(v); err != nil {
@@ -192,11 +192,11 @@ func (fc *FanController) enableAutoLocked(dir string, restore bool) error {
 		target := *fc.biosStartPWM
 		if err := WriteSysfsInt(dir+"/pwm1_auto_start", target); err != nil {
 			_ = WriteSysfsInt(dir+"/pwm1", 255)
-			return fmt.Errorf("恢复 BIOS 起步 PWM 失败: %w", err)
+			return fmt.Errorf("failed to restore the BIOS startup PWM: %w", err)
 		}
 		if v, ok := ReadSysfsInt(dir + "/pwm1_auto_start"); !ok || v != target {
 			_ = WriteSysfsInt(dir+"/pwm1", 255)
-			return errors.New("BIOS 起步 PWM 回读失败")
+			return errors.New("failed to read back the BIOS startup PWM")
 		}
 	}
 	if err := WriteSysfsInt(dir+"/pwm1_enable", 2); err != nil {
@@ -322,7 +322,7 @@ func (fc *FanController) Apply(req FanControlRequest, persist bool) (*model.FanT
 
 	dir, _ := fc.resolveDirLocked()
 	if dir == "" {
-		return nil, errors.New("未检测到主板风扇控制器（请确认 it87 驱动已加载）")
+		return nil, errors.New("no motherboard fan controller detected (please confirm the it87 driver is loaded)")
 	}
 
 	mode := strings.ToLower(strings.TrimSpace(req.Mode))
@@ -334,12 +334,12 @@ func (fc *FanController) Apply(req FanControlRequest, persist bool) (*model.FanT
 		if fc.hooks.Lock != nil {
 			release, err := fc.hooks.Lock()
 			if err != nil {
-				return nil, errors.New("风扇保护繁忙")
+				return nil, errors.New("fan protection is busy")
 			}
 			defer release()
 		}
 		if mode == "manual" && (fc.hooks.Alive == nil || !fc.hooks.Alive()) {
-			return nil, errors.New("独立保护不可用，保留自动散热")
+			return nil, errors.New("independent protection unavailable, keeping automatic cooling")
 		}
 	}
 	var saved persistedFanConfig
@@ -369,7 +369,7 @@ func (fc *FanController) Apply(req FanControlRequest, persist bool) (*model.FanT
 	case "full":
 		err = fc.applyFullModeLocked(dir, &saved, &armed)
 	default:
-		return nil, fmt.Errorf("不支持的风扇模式: %s", mode)
+		return nil, fmt.Errorf("unsupported fan mode: %s", mode)
 	}
 	if err != nil {
 		return nil, err
@@ -377,11 +377,11 @@ func (fc *FanController) Apply(req FanControlRequest, persist bool) (*model.FanT
 
 	tel := fc.readLocked()
 	if !verifyAppliedFanTelemetry(tel, mode, saved) {
-		return nil, errors.New("风扇控制器回读不一致，请检查硬件状态")
+		return nil, errors.New("fan controller read-back mismatch, please check the hardware status")
 	}
 	if persist && fc.configPath != "" {
 		if err := fc.saveConfigLocked(saved); err != nil {
-			return nil, fmt.Errorf("保存风扇配置失败: %w", err)
+			return nil, fmt.Errorf("failed to save the fan configuration: %w", err)
 		}
 	}
 	armed = false

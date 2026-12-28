@@ -23,7 +23,7 @@ func (h auditRoutes) register(mux *http.ServeMux) {
 		}
 		t := a.toolbox()
 		if !trySlot(t.auditReadSlots) {
-			busy(w, "读取繁忙，请稍后重试")
+			busy(w, "reading is busy, please retry later")
 			return
 		}
 		defer func() { <-t.auditReadSlots }()
@@ -38,12 +38,12 @@ func (h auditRoutes) register(mux *http.ServeMux) {
 		}
 		q.Since = max(q.Since, oldest)
 		if q.Since > q.Until || len(q.Before) > 32 {
-			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效时间范围")
+			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid time range")
 			return
 		}
 		if c := r.URL.Query().Get("category"); c != "" {
 			if !auditCategoryName.MatchString(c) {
-				writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效类别")
+				writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid category")
 				return
 			}
 			q.Category = c
@@ -52,7 +52,7 @@ func (h auditRoutes) register(mux *http.ServeMux) {
 			q.Levels = map[string]bool{}
 			for _, s := range strings.Split(lv, ",") {
 				if !auditLevels[s] {
-					writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效级别")
+					writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid level")
 					return
 				}
 				q.Levels[s] = true
@@ -68,39 +68,39 @@ func (h auditRoutes) register(mux *http.ServeMux) {
 // ---- existing event sources ----
 
 var auditedWrites = map[string][2]string{
-	"/api/v1/notify":                       {"保存通知配置", "info"},
-	"/api/v1/notify/test":                  {"发送测试通知", "info"},
-	"/api/v1/bluetooth/alias":              {"保存蓝牙设备别名", "info"},
-	"/api/v1/service":                      {"系统服务操作", "notice"},
-	"/api/v1/dhcp/static":                  {"DHCP 静态绑定变更", "notice"},
-	"/api/v1/nikki/action":                 {"Nikki 服务操作", "notice"},
-	"/api/v1/nikki/rules":                  {"代理规则变更", "notice"},
-	"/api/v1/system/sqm":                   {"SQM 队列变更", "notice"},
-	"/api/v1/system/wan-reconnect":         {"WAN 重新拨号", "warn"},
-	"/api/v1/system/reboot":                {"主路由重启", "warn"},
-	"/api/v1/system/config-restore":        {"配置还原点还原", "warn"},
-	"/api/v1/system/sqm-mode":              {"SQM 模式变更", "notice"},
-	"/api/v1/system/dns-rewrites":          {"本地 DNS 改写变更", "notice"},
-	"/api/v1/nikki/dns-rewrites":           {"本地 DNS 改写同步到代理", "notice"},
-	"/api/v1/control/wol":                  {"发送唤醒包", "info"},
-	"/api/v1/control/upnp/revoke":          {"撤销 UPnP 映射", "warn"},
-	"/api/v1/control/role":                 {"设备角色变更", "info"},
-	"/api/v1/control/trust":                {"信任新设备", "notice"},
-	"/api/v1/system/port-forwards":         {"端口转发规则变更", "warn"},
-	"/api/v1/autopilot/mode":               {"代理自动切换模式变更", "notice"},
-	"/api/v1/autopilot/lane-lock":          {"代理自动切换线路锁定变更", "notice"},
-	"/api/v1/files/delete":                 {"永久删除文件", "warn"},
-	"/api/v1/files/batch-rename":           {"批量重命名文件", "notice"},
-	"/api/v1/files/mkdir":                  {"新建文件夹", "info"},
-	"/api/v1/files/move":                   {"移动文件", "notice"},
-	"/api/v1/files/upload":                 {"上传文件", "info"},
-	"/api/v1/floorplan/config":             {"更新平面图配置", "info"},
-	"/api/v1/floorplan/surveys":            {"变更平面图点测记录", "info"},
-	"/api/v1/floorplan/surveys/capture":    {"采集平面图信号点测", "info"},
-	"/api/v1/floorplan/surveys/mark-moved": {"标记平面图点测记录过期", "info"},
-	"/api/v1/speed-history":                {"变更测速历史记录", "info"},
-	"/api/v1/recovery":                     {"配置变更恢复操作", "warn"},
-	"/api/v1/auth/password":                {"修改管理密码", "notice"},
+	"/api/v1/notify":                       {"save notification configuration", "info"},
+	"/api/v1/notify/test":                  {"send test notification", "info"},
+	"/api/v1/bluetooth/alias":              {"save Bluetooth device alias", "info"},
+	"/api/v1/service":                      {"system service operation", "notice"},
+	"/api/v1/dhcp/static":                  {"DHCP static binding change", "notice"},
+	"/api/v1/nikki/action":                 {"Nikki service operation", "notice"},
+	"/api/v1/nikki/rules":                  {"proxy rule change", "notice"},
+	"/api/v1/system/sqm":                   {"SQM queue change", "notice"},
+	"/api/v1/system/wan-reconnect":         {"WAN redial", "warn"},
+	"/api/v1/system/reboot":                {"main router reboot", "warn"},
+	"/api/v1/system/config-restore":        {"configuration restore point restoration", "warn"},
+	"/api/v1/system/sqm-mode":              {"SQM mode change", "notice"},
+	"/api/v1/system/dns-rewrites":          {"local DNS rewrite change", "notice"},
+	"/api/v1/nikki/dns-rewrites":           {"sync local DNS rewrites to the proxy", "notice"},
+	"/api/v1/control/wol":                  {"send wake packet", "info"},
+	"/api/v1/control/upnp/revoke":          {"revoke UPnP mapping", "warn"},
+	"/api/v1/control/role":                 {"device role change", "info"},
+	"/api/v1/control/trust":                {"trust new device", "notice"},
+	"/api/v1/system/port-forwards":         {"port forwarding rule change", "warn"},
+	"/api/v1/autopilot/mode":               {"proxy auto-switch mode change", "notice"},
+	"/api/v1/autopilot/lane-lock":          {"proxy auto-switch line lock change", "notice"},
+	"/api/v1/files/delete":                 {"permanently delete files", "warn"},
+	"/api/v1/files/batch-rename":           {"batch rename files", "notice"},
+	"/api/v1/files/mkdir":                  {"New folder", "info"},
+	"/api/v1/files/move":                   {"move files", "notice"},
+	"/api/v1/files/upload":                 {"upload file", "info"},
+	"/api/v1/floorplan/config":             {"update floorplan configuration", "info"},
+	"/api/v1/floorplan/surveys":            {"change floorplan spot-test records", "info"},
+	"/api/v1/floorplan/surveys/capture":    {"collect floorplan signal spot tests", "info"},
+	"/api/v1/floorplan/surveys/mark-moved": {"mark floorplan spot-test records expired", "info"},
+	"/api/v1/speed-history":                {"change speed test history records", "info"},
+	"/api/v1/recovery":                     {"configuration change restore operation", "warn"},
+	"/api/v1/auth/password":                {"change admin password", "notice"},
 }
 
 type statusRecorder struct {
@@ -166,14 +166,14 @@ func (h auditRoutes) auditWrites(next http.Handler) http.Handler {
 		said.mu.Unlock()
 		switch {
 		case suffix != "":
-			summary += suffix
+			summary = strings.TrimSpace(summary) + " " + strings.TrimSpace(suffix)
 			if auditLevels[saidLevel] {
 				level = saidLevel
 			}
 		case rec.status == http.StatusAccepted:
-			summary += "，等待确认"
+			summary += ", waiting for confirmation"
 		case rec.status >= 400:
-			summary += "未执行"
+			summary = strings.TrimSpace(summary) + " not executed"
 			if level == "notice" {
 				level = "info"
 			}
@@ -192,13 +192,13 @@ func (h auditRoutes) auditAutopilot(ev AutopilotDecisionEvent) {
 		if !ev.Applied {
 			return
 		}
-		summary, level = "自动切换 "+ev.Target, "notice"
+		summary, level = "Auto-switch "+ev.Target, "notice"
 	case "freeze":
-		summary, level = "自动切换冻结状态变化", "warn"
+		summary, level = "auto-switch freeze state changed", "warn"
 	case "mode":
-		summary, level = "Autopilot 模式变更", "notice"
+		summary, level = "Autopilot mode change", "notice"
 	case "override":
-		summary, level = "手动选择覆盖自动切换 "+ev.Target, "info"
+		summary, level = "manual selection overrides auto-switch "+ev.Target, "info"
 	default:
 		return
 	}
@@ -219,17 +219,17 @@ type safeopsWatch struct {
 func safeopsRecovery(err error) (state, text, level string) {
 	switch {
 	case err == nil:
-		return "restored", "已还原", "warn"
+		return "restored", "restored", "warn"
 	case errors.Is(err, safeops.ErrManual):
-		return "manual", "原配置已写回，服务恢复需人工检查", "critical"
+		return "manual", "the original configuration was written back, service recovery needs manual checking", "critical"
 	case errors.Is(err, safeops.ErrDrift):
-		return "drift", "配置已在其他位置变更，未还原，需人工检查", "critical"
+		return "drift", "the configuration was changed elsewhere, not restored, manual checking required", "critical"
 	case errors.Is(err, safeops.ErrBusy):
-		return "retrying", "还原未完成，等待重试", "warn"
+		return "retrying", "restoration incomplete, waiting for retry", "warn"
 	case errors.Is(err, safeops.ErrStale):
-		return "unknown", "恢复记录已过期或不匹配，请核对当前配置", "warn"
+		return "unknown", "the restore record expired or does not match, please verify the current configuration", "warn"
 	}
-	return "failed", "还原失败，待重试或人工检查", "critical"
+	return "failed", "restoration failed, pending retry or manual checking", "critical"
 }
 
 // The journal reserves retries before reloading. Only a successful Recover
@@ -239,8 +239,8 @@ func (h auditRoutes) recoverConfig(store *safeops.Store, id, name, why string) (
 	err := store.Recover(id)
 	state, text, level := safeopsRecovery(err)
 	if err == nil {
-		if why != "手动还原" {
-			a.sub.notify.publish("rollback", id, "配置已自动回滚", "")
+		if why != "manual restore" {
+			a.sub.notify.publish("rollback", id, "the configuration was rolled back automatically", "")
 		}
 		h.auditSafeopsSettled(id, name, why+"，"+text, level)
 		return text, level, true
@@ -252,9 +252,9 @@ func (h auditRoutes) recoverConfig(store *safeops.Store, id, name, why string) (
 			case pending.Manual:
 				state, text, level = safeopsRecovery(safeops.ErrManual)
 			case errors.Is(err, safeops.ErrBusy):
-				state, text = "restoring", "正在还原或等待重试"
+				state, text = "restoring", "restoring or waiting for retry"
 			default:
-				state, text = "retrying", "还原未完成，等待重试"
+				state, text = "retrying", "restoration incomplete, waiting for retry"
 			}
 		}
 	}

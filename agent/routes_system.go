@@ -63,16 +63,16 @@ func (h systemRoutes) handleServiceControl(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if body.Name == "dnsmasq" && body.Action == "stop" {
-		writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "核心 DHCP/DNS 服务 dnsmasq 不允许关闭，仅支持重启")
+		writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "the core DHCP/DNS service dnsmasq cannot be stopped, only restarted")
 		return
 	}
 	if (body.Name == "uhttpd" || body.Name == "dockerd") && body.Action != "start" {
-		writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "管理入口受保护")
+		writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "the management entrance is protected")
 		return
 	}
 	if body.Action == "stop" || body.Action == "restart" {
 		if !a.confirmed(r, "service-stop", body.Name+":"+body.Action) {
-			writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "需要二次确认")
+			writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "re-confirmation required")
 			return
 		}
 	}
@@ -92,7 +92,7 @@ func (h systemRoutes) handleServiceControl(w http.ResponseWriter, r *http.Reques
 	if body.Action == "stop" {
 		level = "warn"
 	}
-	a.recordAudit("operation", level, fmt.Sprintf("服务控制 %s %s", body.Name, body.Action), map[string]string{
+	a.recordAudit("operation", level, fmt.Sprintf("service control %s %s", body.Name, body.Action), map[string]string{
 		"service": body.Name,
 		"action":  body.Action,
 		"ok":      strconv.FormatBool(err == nil),
@@ -100,7 +100,7 @@ func (h systemRoutes) handleServiceControl(w http.ResponseWriter, r *http.Reques
 	})
 	if err != nil {
 		log.Printf("system: service %s %s failed: %v (output=%q)", body.Name, body.Action, err, strings.TrimSpace(string(out)))
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "服务控制执行失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "service control execution failed")
 		return
 	}
 	if s := strings.TrimSpace(string(out)); s != "" {
@@ -136,7 +136,7 @@ func (h systemRoutes) handleSystemSQM(w http.ResponseWriter, r *http.Request) {
 	if body.Enabled {
 		mode = sqmBoth
 	}
-	a.recordAudit("operation", "notice", "提交 SQM 带宽队列变更", map[string]string{
+	a.recordAudit("operation", "notice", "commit SQM bandwidth queue changes", map[string]string{
 		"enabled":  strconv.FormatBool(body.Enabled),
 		"downKbps": strconv.Itoa(body.DownKbps),
 		"upKbps":   strconv.Itoa(body.UpKbps),
@@ -166,10 +166,10 @@ func (h systemRoutes) handleSystemFan(w http.ResponseWriter, r *http.Request) {
 	}
 	tel, err := a.sub.fan.Apply(req, true)
 	if err != nil {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "风扇策略参数无效")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid fan policy parameters")
 		return
 	}
-	a.recordAudit("operation", "info", "调整风扇控制策略", map[string]string{
+	a.recordAudit("operation", "info", "adjust the fan control policy", map[string]string{
 		"mode":   req.Mode,
 		"client": requestClientIP(r),
 	})
@@ -184,19 +184,19 @@ func (h systemRoutes) handleWANReconnect(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !a.confirmed(r, "wan-reconnect", "wan") {
-		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "需要二次确认")
+		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "re-confirmation required")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 	out, err := systemExecCombined(ctx, "ifup", "wan")
-	a.recordAudit("operation", "warn", "执行 WAN 重新拨号", map[string]string{
+	a.recordAudit("operation", "warn", "perform WAN redial", map[string]string{
 		"ok":     strconv.FormatBool(err == nil),
 		"client": requestClientIP(r),
 	})
 	if err != nil {
 		log.Printf("system: wan reconnect failed: %v (output=%q)", err, strings.TrimSpace(string(out)))
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "WAN 重新拨号失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "WAN redial failed")
 		return
 	}
 	if s := strings.TrimSpace(string(out)); s != "" {
@@ -218,33 +218,33 @@ func (h systemRoutes) handleSystemBackup(w http.ResponseWriter, r *http.Request)
 	cmd := sysx.Command(ctx, "sysupgrade", "-b", "-")
 	release, err := sysx.PrepareJob(cmd, "backup", installedRouter)
 	if err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "备份任务不可用")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "backup task unavailable")
 		return
 	}
 	defer release()
 	file, err := os.CreateTemp(a.life.cfg.DataDir, ".backup-*")
 	if err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "无法暂存备份")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "cannot stage the backup")
 		return
 	}
 	defer file.Close()
 	// Unlink immediately. No archive survives a crash.
 	if err = os.Remove(file.Name()); err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "无法保护临时文件")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "cannot protect the temporary file")
 		return
 	}
 	cmd.Stdout = &boundedOutput{w: file, left: 32 << 20}
 	if err = cmd.Run(); err != nil {
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "备份失败或超出大小限制")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "backup failed or exceeded the size limit")
 		return
 	}
 	size, err := file.Seek(0, io.SeekCurrent)
 	if err != nil || size < 1024 {
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "备份不可用")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "backup unavailable")
 		return
 	}
 	if _, err = file.Seek(0, io.SeekStart); err != nil {
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "备份不可读")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "backup unreadable")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -262,10 +262,10 @@ func (h systemRoutes) handleSystemReboot(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if !a.confirmed(r, "reboot", "router") {
-		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "需要二次确认")
+		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "re-confirmation required")
 		return
 	}
-	a.recordAudit("operation", "warn", "触发主路由重启", map[string]string{"client": requestClientIP(r)})
+	a.recordAudit("operation", "warn", "trigger main router reboot", map[string]string{"client": requestClientIP(r)})
 	writeJSON(w, map[string]any{"ok": true, "accepted": true, "message": "rebooting in 2s"})
 	baseCtx := a.agentBaseContext()
 	delay := systemRebootDelay

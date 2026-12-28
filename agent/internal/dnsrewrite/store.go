@@ -93,7 +93,7 @@ func (s *Store) load() (State, error) {
 	}
 	if len(b) > 64<<10 || json.Unmarshal(b, &st) != nil || len(st.Entries) > MaxEntries ||
 		journal && st.Previous == nil || st.Previous != nil && len(*st.Previous) > MaxEntries || st.Attempts < 0 {
-		return State{}, errors.New("本地解析记录损坏")
+		return State{}, errors.New("local resolution records corrupted")
 	}
 	return st, nil
 }
@@ -170,7 +170,7 @@ func (s *Store) LoadVerifyFrom() ([]DNSRewrite, error) {
 		return nil, err
 	}
 	if from == nil {
-		return nil, errors.New("校验依据无效")
+		return nil, errors.New("invalid verification basis")
 	}
 	return from, nil
 }
@@ -230,7 +230,7 @@ func (s *Store) apply(ctx context.Context, serving, target []DNSRewrite) error {
 func (s *Store) restoreLocked(ctx context.Context, st State) error {
 	prev := *st.Previous
 	if st.Attempts >= 3 {
-		return errors.New("解析恢复失败，需人工检查")
+		return errors.New("resolution recovery failed, manual checking required")
 	}
 	if st.RetryAt > time.Now().UnixMilli() {
 		return ErrPending
@@ -265,7 +265,7 @@ func (s *Store) computeNextEntries(prev []DNSRewrite, in DNSRewrite, remove bool
 			}
 		}
 		if len(next) == len(prev) {
-			return nil, errors.New("记录不存在")
+			return nil, errors.New("record not found")
 		}
 	} else {
 		entry, err := Normalize(in, s.siteConfig(), s.Exec.Reserved())
@@ -280,7 +280,7 @@ func (s *Store) computeNextEntries(prev []DNSRewrite, in DNSRewrite, remove bool
 		}
 		next = append(next, entry)
 		if len(next) > MaxEntries {
-			return nil, fmt.Errorf("最多 %d 条", MaxEntries)
+			return nil, fmt.Errorf("at most %d entries", MaxEntries)
 		}
 	}
 	sort.Slice(next, func(i, j int) bool { return next[i].Domain < next[j].Domain })
@@ -328,7 +328,7 @@ func (s *Store) Change(ctx context.Context, in DNSRewrite, remove bool, now time
 		if err = s.commit(next, pending); err == nil {
 			return next, nil
 		}
-		err = fmt.Errorf("提交失败: %w", err)
+		err = fmt.Errorf("commit failed: %w", err)
 	}
 	_ = s.keepPending(pending)
 	back, cancel := context.WithTimeout(context.WithoutCancel(ctx), VerifyTimeout)

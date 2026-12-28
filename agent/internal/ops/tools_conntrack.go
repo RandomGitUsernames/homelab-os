@@ -280,11 +280,11 @@ func HandleConntrack(w http.ResponseWriter, r *http.Request, d ConntrackDeps) {
 		size = 50
 	}
 	if page < 0 || page > 100000 || len(needle) > 64 || len(proto) > 8 || len(state) > 16 {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效筛选")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid filter")
 		return
 	}
 	if !TrySlot(d.Slot) {
-		WriteBusy(w, "连接表正在读取")
+		WriteBusy(w, "the connection table is being read")
 		return
 	}
 	defer func() { <-d.Slot }()
@@ -292,7 +292,7 @@ func HandleConntrack(w http.ResponseWriter, r *http.Request, d ConntrackDeps) {
 	table, err := d.Scan(r.Context(), q.Get("fresh") == "1")
 	if err != nil {
 		if r.Context().Err() == nil {
-			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "无法读取连接表")
+			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "cannot read the connection table")
 		}
 		return
 	}
@@ -330,7 +330,7 @@ func HandleSambaSessions(w http.ResponseWriter, r *http.Request, d ConntrackDeps
 		return
 	}
 	if !TrySlot(d.Slot) {
-		WriteBusy(w, "连接表正在读取")
+		WriteBusy(w, "the connection table is being read")
 		return
 	}
 	defer func() { <-d.Slot }()
@@ -345,7 +345,7 @@ func HandleSambaSessions(w http.ResponseWriter, r *http.Request, d ConntrackDeps
 	table, err := d.Scan(r.Context(), r.URL.Query().Get("fresh") == "1")
 	if err != nil {
 		if r.Context().Err() == nil {
-			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "无法读取连接表")
+			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "cannot read the connection table")
 		}
 		return
 	}

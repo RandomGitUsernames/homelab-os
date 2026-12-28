@@ -238,8 +238,8 @@ func reconcileMihomoTotalsLocked(bk *TrafficMinuteBucket, totDownDelta, totUpDel
 func recordDirectFlowsLocked(bk *TrafficMinuteBucket, directFlows []DirectFlowEntry, tick *trafficTickState) {
 	const (
 		gwEgress = "DIRECT"
-		gwChain  = "网关直连"
-		gwRule   = "GatewayDirect (内核直连)"
+		gwChain  = "Gateway direct"
+		gwRule   = "GatewayDirect (kernel direct)"
 	)
 	for _, df := range directFlows {
 		if !df.IsNew && df.DeltaDown == 0 && df.DeltaUp == 0 {

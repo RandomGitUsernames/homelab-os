@@ -72,7 +72,7 @@ func TestZBFBuildNFTAndNonRouterApply(t *testing.T) {
 		}
 	}
 	applied, msg, out := ApplyZoneFirewallNFT(context.Background(), site, false, rules, macs)
-	if applied || !strings.Contains(msg, "非实机网关") || len(out) != 0 {
+	if applied || !strings.Contains(msg, "not a physical gateway environment") || len(out) != 0 {
 		t.Fatalf("non-router apply mismatch: applied=%v msg=%q out=%v", applied, msg, out)
 	}
 }

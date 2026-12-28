@@ -191,10 +191,10 @@ func TestDangerousOpsRequireConfirmAndAudit(t *testing.T) {
 	events := drainAudit(a)
 	var sawMode, sawSelect bool
 	for _, ev := range events {
-		if strings.Contains(ev.Summary, "切换代理模式为 direct") {
+		if strings.Contains(ev.Summary, "switch proxy mode to direct") {
 			sawMode = true
 		}
-		if strings.Contains(ev.Summary, "切换代理分组") {
+		if strings.Contains(ev.Summary, "switch proxy group") {
 			sawSelect = true
 		}
 	}
@@ -515,7 +515,7 @@ func TestPortForwardConfirmAndAudit(t *testing.T) {
 	events := drainAudit(a)
 	found := false
 	for _, ev := range events {
-		if strings.Contains(ev.Summary, "端口转发") && ev.Fields["target"] == wantTarget {
+		if strings.Contains(ev.Summary, "port forwarding") && ev.Fields["target"] == wantTarget {
 			found = true
 			break
 		}
@@ -598,7 +598,7 @@ func TestAutopilotAndFileWritesAudited(t *testing.T) {
 	}
 
 	events := drainAudit(a)
-	needles := []string{"代理自动切换模式", "代理自动切换线路", "新建文件夹", "上传 1 项文件", "移动 1 项文件", "批量重命名 1 项文件"}
+	needles := []string{"proxy auto-switch mode", "proxy auto-switch line", "New folder", "upload 1 file(s)", "move 1 file(s)", "batch rename 1 file(s)"}
 	for _, needle := range needles {
 		found := false
 		for _, ev := range events {
@@ -654,7 +654,7 @@ func TestCorruptSiteConfigFailsClosedMiddleware(t *testing.T) {
 		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
 			t.Fatalf("invalid JSON on 503: %v (%s)", err, rec.Body.String())
 		}
-		if resp["ok"] != false || resp["code"] != "site_config_corrupt" || resp["error"] != "站点配置文件损坏，已拒绝访问" {
+		if resp["ok"] != false || resp["code"] != "site_config_corrupt" || resp["error"] != "the site configuration file is corrupted, access refused" {
 			t.Fatalf("unexpected 503 payload: %+v", resp)
 		}
 	}

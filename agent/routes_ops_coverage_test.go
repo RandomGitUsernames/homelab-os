@@ -111,10 +111,10 @@ func TestRoutesOpsSystemServiceAndConfirm(t *testing.T) {
 	events := drainAudit(a)
 	var sawSvc, sawWan bool
 	for _, ev := range events {
-		if strings.Contains(ev.Summary, "服务控制 sqm stop") {
+		if strings.Contains(ev.Summary, "service control sqm stop") {
 			sawSvc = true
 		}
-		if strings.Contains(ev.Summary, "执行 WAN 重新拨号") {
+		if strings.Contains(ev.Summary, "perform WAN redial") {
 			sawWan = true
 		}
 	}
@@ -435,10 +435,10 @@ func TestRoutesOpsProxyModeSelectAndAudit(t *testing.T) {
 	events := drainAudit(a)
 	var sawMode, sawSelect bool
 	for _, ev := range events {
-		if strings.Contains(ev.Summary, "切换代理模式为 global") {
+		if strings.Contains(ev.Summary, "switch proxy mode to global") {
 			sawMode = true
 		}
-		if strings.Contains(ev.Summary, "切换代理分组 Core -> 🇺🇸 US2") {
+		if strings.Contains(ev.Summary, "switch proxy group Core -> 🇺🇸 US2") {
 			sawSelect = true
 		}
 	}

@@ -114,9 +114,9 @@ func (h speedRoutes) handleWANSpeedtest(w http.ResponseWriter, r *http.Request) 
 	res, _, err := (gatewayBridge{a}).runWAN(r.Context(), nil)
 	if err != nil {
 		log.Printf("speed: wan speedtest failed: %v", err)
-		code, msg := httpx.CodeServiceUnavailable, "外网测速未完成，请稍后重试"
-		if strings.Contains(err.Error(), "正在进行中") {
-			code, msg = httpx.CodeBusy, "已有测速或探测正在进行中，请稍候"
+		code, msg := httpx.CodeServiceUnavailable, "the internet speed test has not finished, please retry later"
+		if strings.Contains(err.Error(), "in progress") {
+			code, msg = httpx.CodeBusy, "a speed test or probe is already running, please wait"
 		}
 		writeJSONStatus(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "code": code, "error": msg, "last": res})
 		return
@@ -167,7 +167,7 @@ func (h speedRoutes) handleProxySpeedtest(w http.ResponseWriter, r *http.Request
 			defer restore()
 			proxyURL, proxyErr := readNikkiMixedProxyURL()
 			if proxyErr != nil || proxyURL == nil {
-				writeJSONStatus(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "无法解析本地 Nikki 代理地址，已中止测速防止误走直连"})
+				writeJSONStatus(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "cannot resolve the local Nikki proxy address, the speed test was aborted to avoid going direct by mistake"})
 				return
 			}
 			runRes, runErr := (gatewayBridge{a}).runProxy(r.Context(), gw.ProxyWorkerConfig{
@@ -182,7 +182,7 @@ func (h speedRoutes) handleProxySpeedtest(w http.ResponseWriter, r *http.Request
 			}
 			if runErr != nil {
 				log.Printf("speed: proxy speedtest failed: %v", runErr)
-				code, msg := httpx.CodeServiceUnavailable, "代理测速未完成，请稍后重试"
+				code, msg := httpx.CodeServiceUnavailable, "the proxy speed test has not finished, please retry later"
 				if errors.Is(runErr, gw.ErrProxySpeedBusy) {
 					code, msg = httpx.CodeBusy, gw.ErrProxySpeedBusy.Error()
 				}

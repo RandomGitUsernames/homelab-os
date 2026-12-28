@@ -155,7 +155,7 @@ func WritableDriveDir(roots []Root, rootID, rel string, mounts map[string]bool) 
 	root, base, dir, clean, status, msg := ResolveSafeDrivePath(roots, rootID, rel)
 	if msg != "" {
 		if status == http.StatusNotFound && clean != "" && isProtectedOrSymlinkWriteTarget(root, base, clean) {
-			return root, base, dir, clean, http.StatusForbidden, "受保护的目录或链接目录，禁止写入"
+			return root, base, dir, clean, http.StatusForbidden, "protected directory or symlinked directory, write forbidden"
 		}
 		return root, base, dir, clean, status, msg
 	}
@@ -169,14 +169,14 @@ func WritableDriveDir(roots []Root, rootID, rel string, mounts map[string]bool) 
 // and nested-mount write restrictions.
 func DriveWriteRestriction(root Root, base, dir, clean string, mounts map[string]bool) (int, string) {
 	if filepath.Join(base, clean) != dir || ProtectedEntry(root, clean, "") {
-		return http.StatusForbidden, "受保护的目录或链接目录，禁止写入"
+		return http.StatusForbidden, "protected directory or symlinked directory, write forbidden"
 	}
 	if root.RequireMount && (!mounts[base] || base != root.MountPoint) {
-		return http.StatusServiceUnavailable, "磁盘未挂载，写入已停止"
+		return http.StatusServiceUnavailable, "the disk is not mounted, writes stopped"
 	}
 	for mount := range mounts {
 		if mount != base && IsSubpath(base, mount) && IsSubpath(mount, dir) {
-			return http.StatusForbidden, "嵌套挂载点禁止写入"
+			return http.StatusForbidden, "nested mount points, write forbidden"
 		}
 	}
 	return 0, ""

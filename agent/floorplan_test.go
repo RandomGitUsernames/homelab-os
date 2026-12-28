@@ -34,7 +34,7 @@ func TestFloorplanConfigAndSurveyCaptureLifecycle(t *testing.T) {
 			cachedClients: []ClientTelemetry{
 				{MAC: "02:00:00:00:01:01", IP: "192.0.2.130", Alias: "Test Phone", Online: true, Band: "5g", SSID: "LabWiFi (5G)", UplinkNode: "ap-main"},
 				{MAC: "02:00:00:00:01:02", IP: "192.0.2.137", Alias: "Test Handset", Online: true, Band: "5g", SSID: "AP-Node Mesh", UplinkNode: "ap-node"},
-				{MAC: "02:00:00:00:01:03", IP: "192.0.2.119", Alias: "Lab Host", Online: true, Band: "wired", SSID: "有线直连 (ETH)", UplinkNode: "router"},
+				{MAC: "02:00:00:00:01:03", IP: "192.0.2.119", Alias: "Lab Host", Online: true, Band: "wired", SSID: "Wired (Ethernet)", UplinkNode: "router"},
 			},
 		},
 		wireless: agentWirelessState{

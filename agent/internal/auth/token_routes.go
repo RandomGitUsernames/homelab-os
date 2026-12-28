@@ -39,17 +39,17 @@ func (m *Manager) RegisterTokenRoutes(mux *http.ServeMux, deps Deps) {
 
 func (m *Manager) verifyAdminPassword(w http.ResponseWriter, r *http.Request, password string) (*ParsedConfig, bool) {
 	if m == nil {
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "鉴权模块未就绪")
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "the authentication module is not ready")
 		return nil, false
 	}
 	now := time.Now()
 	cfg := m.CurrentConfig(now)
 	if cfg == nil || !cfg.enabled {
-		httpx.WriteAPIError(w, http.StatusPreconditionRequired, httpx.CodePreconditionRequired, "请先启用管理密码后再配置接口令牌")
+		httpx.WriteAPIError(w, http.StatusPreconditionRequired, httpx.CodePreconditionRequired, "please enable the admin password before configuring API tokens")
 		return nil, false
 	}
 	if cfg.failClosed {
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "鉴权配置不可用")
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "authentication configuration unavailable")
 		return nil, false
 	}
 	clientIP := m.RateLimitClientKey(cfg, r)
@@ -58,13 +58,13 @@ func (m *Manager) verifyAdminPassword(w http.ResponseWriter, r *http.Request, pa
 		httpx.WriteJSONStatus(w, http.StatusTooManyRequests, map[string]any{
 			"ok":            false,
 			"code":          httpx.CodeRateLimited,
-			"error":         fmt.Sprintf("尝试次数过多，请 %d 秒后再试", retryAfter),
+			"error":         fmt.Sprintf("too many attempts, please retry in %d seconds", retryAfter),
 			"retryAfterSec": retryAfter,
 		})
 		return nil, false
 	}
 	if strings.TrimSpace(password) == "" {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "请输入当前管理密码以确认操作")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "please enter the current admin password to confirm the operation")
 		return nil, false
 	}
 	select {
@@ -72,13 +72,13 @@ func (m *Manager) verifyAdminPassword(w http.ResponseWriter, r *http.Request, pa
 		defer func() { <-m.loginSem }()
 	default:
 		w.Header().Set("Retry-After", "2")
-		httpx.WriteAPIError(w, http.StatusTooManyRequests, httpx.CodeBusy, "密码校验繁忙，请稍后再试")
+		httpx.WriteAPIError(w, http.StatusTooManyRequests, httpx.CodeBusy, "password verification is busy, please retry later")
 		return nil, false
 	}
 	if !m.VerifyPassword(cfg, password) {
 		m.RecordLoginFailure(clientIP, now)
 		time.Sleep(150 * time.Millisecond)
-		httpx.WriteAPIError(w, http.StatusForbidden, httpx.CodePasswordChangeFailed, "当前密码错误")
+		httpx.WriteAPIError(w, http.StatusForbidden, httpx.CodePasswordChangeFailed, "incorrect current password")
 		return nil, false
 	}
 	m.ClearLoginFailures(clientIP)
@@ -116,7 +116,7 @@ func (m *Manager) HandleTokenCreate(w http.ResponseWriter, r *http.Request, deps
 		TTLDays         int      `json:"ttlDays,omitempty"`
 	}
 	if err := httpx.DecodeJSONBody(w, r, &body, 8192); err != nil {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeInvalidJSON, "请求格式错误")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeInvalidJSON, "invalid request format")
 		return
 	}
 	cfg, ok := m.verifyAdminPassword(w, r, body.CurrentPassword)
@@ -128,7 +128,7 @@ func (m *Manager) HandleTokenCreate(w http.ResponseWriter, r *http.Request, deps
 		writeTokenError(w, err)
 		return
 	}
-	deps.audit("security", "notice", fmt.Sprintf("创建接口令牌 %s", masked.Name), map[string]string{
+	deps.audit("security", "notice", fmt.Sprintf("create API token %s", masked.Name), map[string]string{
 		"tokenId": masked.ID,
 		"scopes":  strings.Join(masked.Scopes, ","),
 		"client":  httpx.ClientIP(r),
@@ -151,7 +151,7 @@ func (m *Manager) HandleTokenRevoke(w http.ResponseWriter, r *http.Request, deps
 		ID              string `json:"id"`
 	}
 	if err := httpx.DecodeJSONBody(w, r, &body, 4096); err != nil {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeInvalidJSON, "请求格式错误")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeInvalidJSON, "invalid request format")
 		return
 	}
 	cfg, ok := m.verifyAdminPassword(w, r, body.CurrentPassword)
@@ -163,7 +163,7 @@ func (m *Manager) HandleTokenRevoke(w http.ResponseWriter, r *http.Request, deps
 		writeTokenError(w, err)
 		return
 	}
-	deps.audit("security", "notice", fmt.Sprintf("撤销接口令牌 %s", name), map[string]string{
+	deps.audit("security", "notice", fmt.Sprintf("revoke API token %s", name), map[string]string{
 		"tokenId": strings.TrimSpace(body.ID),
 		"client":  httpx.ClientIP(r),
 	})
@@ -196,7 +196,7 @@ func (m *Manager) HandleMCPConfigPost(w http.ResponseWriter, r *http.Request, de
 		Enabled         bool   `json:"enabled"`
 	}
 	if err := httpx.DecodeJSONBody(w, r, &body, 4096); err != nil {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeInvalidJSON, "请求格式错误")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeInvalidJSON, "invalid request format")
 		return
 	}
 	cfg, ok := m.verifyAdminPassword(w, r, body.CurrentPassword)
@@ -207,9 +207,9 @@ func (m *Manager) HandleMCPConfigPost(w http.ResponseWriter, r *http.Request, de
 		writeTokenError(w, err)
 		return
 	}
-	summary := "关闭 MCP 服务"
+	summary := "disable the MCP service"
 	if body.Enabled {
-		summary = "开启 MCP 服务"
+		summary = "enable the MCP service"
 	}
 	deps.audit("security", "notice", summary, map[string]string{
 		"enabled": strconv.FormatBool(body.Enabled),
@@ -221,7 +221,7 @@ func (m *Manager) HandleMCPConfigPost(w http.ResponseWriter, r *http.Request, de
 func writeTokenError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.Is(err, ErrDisabled):
-		httpx.WriteAPIError(w, http.StatusPreconditionRequired, httpx.CodePreconditionRequired, "请先启用管理密码后再配置接口令牌")
+		httpx.WriteAPIError(w, http.StatusPreconditionRequired, httpx.CodePreconditionRequired, "please enable the admin password before configuring API tokens")
 	case errors.Is(err, ErrTokenStoreCorrupt):
 		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, err.Error())
 	case errors.Is(err, ErrTokenLimitReached):
@@ -231,6 +231,6 @@ func writeTokenError(w http.ResponseWriter, err error) {
 	case errors.Is(err, ErrInvalidTokenName), errors.Is(err, ErrInvalidTokenScope), errors.Is(err, ErrInvalidHostScope), errors.Is(err, ErrInvalidTokenTTL):
 		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, err.Error())
 	default:
-		httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存接口令牌失败")
+		httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to save the API token")
 	}
 }

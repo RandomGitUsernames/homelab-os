@@ -40,10 +40,10 @@ func (h devicesRoutes) register(mux *http.ServeMux) {
 		aliasVal := strings.TrimSpace(body.Alias)
 		if saveErr := a.setClientAlias(key, aliasVal); saveErr != nil {
 			log.Printf("devices: save alias for %s failed: %v", key, saveErr)
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存别名失败")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to save the alias")
 			return
 		}
-		a.recordAudit("operation", "info", "修改设备别名", map[string]string{
+		a.recordAudit("operation", "info", "change device alias", map[string]string{
 			"mac":    key,
 			"alias":  aliasVal,
 			"client": clientIP(r),
@@ -59,6 +59,10 @@ func (h devicesRoutes) registerStaticDHCP(mux *http.ServeMux, readConfig func(st
 	mux.HandleFunc("/api/v1/dhcp/static", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+			return
+		}
+		if splitGateway() {
+			writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: DHCP static leases are managed by the gateway and disabled on the app host")
 			return
 		}
 		var body struct {
@@ -103,7 +107,7 @@ func (h devicesRoutes) registerStaticDHCP(mux *http.ServeMux, readConfig func(st
 		g := gatewayBridge{a}
 		secs, err := g.inventoryUCI(r.Context(), "dhcp")
 		if err != nil {
-			writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "DHCP 配置读取失败")
+			writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "failed to read the DHCP configuration")
 			return
 		}
 		if body.Pin {
@@ -119,7 +123,7 @@ func (h devicesRoutes) registerStaticDHCP(mux *http.ServeMux, readConfig func(st
 			macs := strings.Fields(strings.ToUpper(s.options["mac"]))
 			owns := s.kind == "host" && slices.Contains(macs, mac)
 			if owns && len(macs) > 1 || s.id == sec && !owns && body.Pin {
-				writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "静态地址配置冲突")
+				writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "static address configuration conflict")
 				return
 			}
 			if owns {
@@ -148,19 +152,19 @@ func (h devicesRoutes) registerStaticDHCP(mux *http.ServeMux, readConfig func(st
 			return
 		}
 		if !cleanUCI("dhcp") {
-			writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "存在未提交的 DHCP 配置")
+			writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "there is uncommitted DHCP configuration")
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
 		defer cancel()
 		after, err := stageUCI(ctx, "dhcp", origDhcp, ops)
 		if err != nil {
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "DHCP 预检失败")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "DHCP preflight failed")
 			return
 		}
-		summary := "解除 DHCP 静态绑定"
+		summary := "remove DHCP static binding"
 		if body.Pin {
-			summary = "设置 DHCP 静态绑定 " + targetIP
+			summary = "set DHCP static binding " + targetIP
 		}
 		a.recordAudit("operation", "notice", summary, map[string]string{
 			"mac":    mac,

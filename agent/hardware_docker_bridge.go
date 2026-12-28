@@ -119,13 +119,15 @@ func (h hwBridge) hwRun(ctx context.Context, c hw.ToolCmd) ([]byte, error) {
 }
 func (h hwBridge) registerBluetooth(mux *http.ServeMux) {
 	h.a.sub.bluetooth.inner.RegisterRoutes(mux, hw.BluetoothDeps{
-		Ctx:           func() context.Context { return h.a.life.ctx },
-		StartWorker:   h.a.startWorker,
-		Run:           h.hwRun,
-		SSHArgs:       primaryAPArgs,
-		AliasPath:     func() string { return h.a.sub.bluetooth.aliasPath },
-		HADir:         func() string { return h.a.sub.bluetooth.haDir },
-		ObserveStatus: func(ok bool) { h.a.sub.bluetooth.failures.observe(h.a.sub.notify, "bluetooth", "蓝牙网关", ok) },
+		Ctx:         func() context.Context { return h.a.life.ctx },
+		StartWorker: h.a.startWorker,
+		Run:         h.hwRun,
+		SSHArgs:     primaryAPArgs,
+		AliasPath:   func() string { return h.a.sub.bluetooth.aliasPath },
+		HADir:       func() string { return h.a.sub.bluetooth.haDir },
+		ObserveStatus: func(ok bool) {
+			h.a.sub.bluetooth.failures.observe(h.a.sub.notify, "bluetooth", "Bluetooth gateway", ok)
+		},
 	})
 }
 func (c *usageCache) get(k string) (usageResult, bool) { return c.inner.GetAt(c.path, k, &c.corrupt) }
@@ -232,6 +234,13 @@ func (d dockerBridge) auditDockerAction(r *http.Request, n, act string, st int) 
 	dc.AuditAction(r, n, act, st, d.noteDockerAction, d.a.recordAudit)
 }
 func (d dockerBridge) readDocker() []DockerTelemetry {
+	if splitGateway() {
+		s := remoteDockerCached()
+		if s == nil || !s.ok {
+			return nil
+		}
+		return dc.ParseRemoteContainers(s.ps, s.stats)
+	}
 	d.a.cache.mu.RLock()
 	s := toDS(d.a.cache.dockerStats)
 	d.a.cache.mu.RUnlock()

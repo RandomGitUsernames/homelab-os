@@ -27,7 +27,7 @@ import (
 const (
 	SnapshotDirName = "config-snapshots"
 	SnapshotKeep    = 30
-	Redacted        = "<已隐藏>"
+	Redacted        = "<hidden>"
 )
 
 type SnapshotResource struct {
@@ -42,13 +42,13 @@ type SnapshotResource struct {
 
 func DefaultSnapshotResources(caddyfilePath string) []SnapshotResource {
 	return []SnapshotResource{
-		{ID: "dhcp", Label: "DHCP 与本地 DNS", Path: "/etc/config/dhcp", Restore: true, Required: true},
-		{ID: "sqm", Label: "SQM 队列", Path: "/etc/config/sqm", Restore: true},
-		{ID: "nikki", Label: "Nikki 混入配置", Path: "/etc/nikki/mixin.yaml", Restore: true},
-		{ID: "firewall", Label: "防火墙", Path: "/etc/config/firewall", Required: true},
-		{ID: "network", Label: "网络接口", Path: "/etc/config/network", Secret: true, Required: true},
-		{ID: "wireless", Label: "无线", Path: "/etc/config/wireless", Secret: true},
-		{ID: "caddy", Label: "Caddy 路由", Path: caddyfilePath},
+		{ID: "dhcp", Label: "DHCP and local DNS", Path: "/etc/config/dhcp", Restore: true, Required: true},
+		{ID: "sqm", Label: "SQM queue", Path: "/etc/config/sqm", Restore: true},
+		{ID: "nikki", Label: "Nikki mixin configuration", Path: "/etc/nikki/mixin.yaml", Restore: true},
+		{ID: "firewall", Label: "Firewall", Path: "/etc/config/firewall", Required: true},
+		{ID: "network", Label: "Network interface", Path: "/etc/config/network", Secret: true, Required: true},
+		{ID: "wireless", Label: "Wireless", Path: "/etc/config/wireless", Secret: true},
+		{ID: "caddy", Label: "Caddy routing", Path: caddyfilePath},
 	}
 }
 
@@ -74,10 +74,10 @@ var (
 	inlineSecret   = regexp.MustCompile(`(?i)\b((?:password|passwd|secret|token|psk|uuid|private-key|pre-shared-key)['"]?\s*:\s*)[^,}\s]+`)
 	uciEnabledLine = regexp.MustCompile(`(?m)^\s*option\s+enabled\s+['"]?1['"]?\s*$`)
 
-	ErrSnapshotDirUnavailable = errors.New("快照目录不可用")
-	ErrSnapshotNoConfigs      = errors.New("没有可读取的配置")
+	ErrSnapshotDirUnavailable = errors.New("the snapshot directory is unavailable")
+	ErrSnapshotNoConfigs      = errors.New("no readable configuration")
 	errNotRegular             = errors.New("not a regular file")
-	ErrSnapshotIncomplete     = errors.New("部分配置读取失败")
+	ErrSnapshotIncomplete     = errors.New("partial configuration read failure")
 )
 
 func secretKey(name string) bool {
@@ -353,10 +353,10 @@ func DiffLines(before, after []byte) []DiffLine {
 			continue
 		}
 		if i > 0 && !keep[i-1] || i == 0 {
-			out = append(out, DiffLine{"@", fmt.Sprintf("第 %d 行", i+1)})
+			out = append(out, DiffLine{"@", fmt.Sprintf("line %d", i+1)})
 		}
 		if len(out) >= 2000 {
-			out = append(out, DiffLine{"@", "其余差异已省略"})
+			out = append(out, DiffLine{"@", "remaining differences omitted"})
 			break
 		}
 		out = append(out, DiffLine{l.Op, clipLine(l.Text)})
@@ -393,12 +393,12 @@ func HandleSnapshots(w http.ResponseWriter, r *http.Request, d SnapshotDeps) {
 		}
 		res, ok := SnapshotResourceByID(d.Resources, q.Get("resource"))
 		if !ok {
-			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "未知配置")
+			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "unknown configuration")
 			return
 		}
 		snap, err := ReadSnapshot(d.Dir, q.Get("id"))
 		if err != nil {
-			httpx.WriteAPIError(w, http.StatusNotFound, httpx.CodeNotFound, "快照不存在")
+			httpx.WriteAPIError(w, http.StatusNotFound, httpx.CodeNotFound, "snapshot not found")
 			return
 		}
 		var saved []byte
@@ -409,12 +409,12 @@ func HandleSnapshots(w http.ResponseWriter, r *http.Request, d SnapshotDeps) {
 			}
 		}
 		if !found {
-			httpx.WriteAPIError(w, http.StatusNotFound, httpx.CodeNotFound, "快照中没有该配置")
+			httpx.WriteAPIError(w, http.StatusNotFound, httpx.CodeNotFound, "the snapshot does not contain this configuration")
 			return
 		}
 		live, err := ReadFixedFile(res.Path, safeops.MaxConfig)
 		if err != nil {
-			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "无法读取当前配置")
+			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "cannot read the current configuration")
 			return
 		}
 		lines := DiffLines(RedactConfig(saved), RedactConfig(live))
@@ -425,27 +425,27 @@ func HandleSnapshots(w http.ResponseWriter, r *http.Request, d SnapshotDeps) {
 		}
 		_ = httpx.DecodeJSONBody(w, r, &body, 4096)
 		if !d.SnapMu.TryLock() {
-			WriteBusy(w, "快照正在保存")
+			WriteBusy(w, "a snapshot is being saved")
 			return
 		}
 		snap, err := CreateSnapshot(d.Dir, d.Resources, body.Note)
 		d.SnapMu.Unlock()
 		if err != nil {
 			log.Printf("createSnapshot failed: %v", err)
-			msg := "保存快照失败"
+			msg := "failed to save the snapshot"
 			switch {
 			case errors.Is(err, ErrSnapshotDirUnavailable):
-				msg = "快照目录不可用"
+				msg = "the snapshot directory is unavailable"
 			case errors.Is(err, ErrSnapshotNoConfigs):
-				msg = "没有可读取的配置"
+				msg = "no readable configuration"
 			case errors.Is(err, ErrSnapshotIncomplete):
-				msg = "部分配置读取失败，未保存还原点"
+				msg = "partial configuration read failure, no restore point saved"
 			}
 			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, msg)
 			return
 		}
 		if d.RecordAudit != nil {
-			d.RecordAudit("operation", "info", "保存配置还原点", map[string]string{"id": snap.ID, "client": httpx.ClientIP(r)})
+			d.RecordAudit("operation", "info", "save configuration restore point", map[string]string{"id": snap.ID, "client": httpx.ClientIP(r)})
 		}
 		httpx.WriteJSON(w, map[string]any{"ok": true, "snapshot": snap})
 	default:
@@ -463,25 +463,25 @@ func HandleSnapshotRestore(w http.ResponseWriter, r *http.Request, d SnapshotDep
 		Resource string `json:"resource"`
 	}
 	if httpx.DecodeJSONBody(w, r, &body, 4096) != nil || !SnapshotID.MatchString(body.ID) {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效快照")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid snapshot")
 		return
 	}
 	res, ok := SnapshotResourceByID(d.Resources, body.Resource)
 	if !ok {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "未知配置")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "unknown configuration")
 		return
 	}
 	if !res.Restore || res.Secret || res.ID == "network" || res.ID == "wireless" {
-		httpx.WriteAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "该配置只能比较，不能还原")
+		httpx.WriteAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "this configuration can only be compared, not restored")
 		return
 	}
 	if d.Confirmed == nil || !d.Confirmed(r, "snapshot.restore", body.ID+":"+res.ID) {
-		httpx.WriteAPIError(w, http.StatusPreconditionRequired, httpx.CodePreconditionRequired, "还原配置需要确认")
+		httpx.WriteAPIError(w, http.StatusPreconditionRequired, httpx.CodePreconditionRequired, "restoring the configuration requires confirmation")
 		return
 	}
 	snap, err := ReadSnapshot(d.Dir, body.ID)
 	if err != nil {
-		httpx.WriteAPIError(w, http.StatusNotFound, httpx.CodeNotFound, "快照不存在")
+		httpx.WriteAPIError(w, http.StatusNotFound, httpx.CodeNotFound, "snapshot not found")
 		return
 	}
 	var after []byte
@@ -491,7 +491,7 @@ func HandleSnapshotRestore(w http.ResponseWriter, r *http.Request, d SnapshotDep
 		}
 	}
 	if len(after) == 0 || len(after) > safeops.MaxConfig {
-		httpx.WriteAPIError(w, http.StatusNotFound, httpx.CodeNotFound, "快照中没有该配置")
+		httpx.WriteAPIError(w, http.StatusNotFound, httpx.CodeNotFound, "the snapshot does not contain this configuration")
 		return
 	}
 	if res.ID == "nikki" {
@@ -502,12 +502,12 @@ func HandleSnapshotRestore(w http.ResponseWriter, r *http.Request, d SnapshotDep
 		defer d.UCIMu.Unlock()
 	}
 	if info, err := os.Lstat(res.Path); err != nil || !info.Mode().IsRegular() {
-		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "当前配置不是普通文件，已拒绝")
+		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "the current configuration is not a regular file, refused")
 		return
 	}
 	before, err := safeops.Read(res.Path, safeops.MaxConfig)
 	if err != nil {
-		httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "无法读取当前配置")
+		httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "cannot read the current configuration")
 		return
 	}
 	if bytes.Equal(before, after) {
@@ -518,7 +518,7 @@ func HandleSnapshotRestore(w http.ResponseWriter, r *http.Request, d SnapshotDep
 	if res.ID == "sqm" {
 		boot, err := d.ReadInitdEnabled("sqm")
 		if err != nil {
-			httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "无法确认 SQM 启动状态")
+			httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "cannot confirm the SQM start state")
 			return
 		}
 		old.Boot, old.Active = boot, uciEnabledLine.Match(before)

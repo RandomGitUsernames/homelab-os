@@ -61,13 +61,13 @@ func (h monitoringRoutes) register(mux *http.ServeMux) {
 		if err := a.sub.autopilot.SetMode(mode); err != nil {
 			if strings.Contains(err.Error(), "persist") {
 				log.Printf("autopilot: persist mode %q failed: %v", mode, err)
-				writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存代理自动切换模式失败")
+				writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to save the proxy auto-switch mode")
 			} else {
-				writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效的代理自动切换模式")
+				writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid proxy auto-switch mode")
 			}
 			return
 		}
-		a.recordAudit("operation", "notice", "变更代理自动切换模式为 "+mode, map[string]string{
+		a.recordAudit("operation", "notice", "change the proxy auto-switch mode to "+mode, map[string]string{
 			"mode": mode, "client": requestClientIP(r),
 		})
 		writeJSON(w, a.sub.autopilot.Snapshot())
@@ -99,17 +99,17 @@ func (h monitoringRoutes) register(mux *http.ServeMux) {
 		if err := a.sub.autopilot.SetLaneLock(lane, body.Locked); err != nil {
 			if strings.Contains(err.Error(), "persist") {
 				log.Printf("autopilot: persist lane lock %q failed: %v", lane, err)
-				writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存线路锁定状态失败")
+				writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to save the line lock state")
 			} else {
-				writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效的代理线路标识")
+				writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid proxy line identifier")
 			}
 			return
 		}
-		lockAction := "解锁"
+		lockAction := "Unlock"
 		if body.Locked {
-			lockAction = "锁定"
+			lockAction = "Lock"
 		}
-		a.recordAudit("operation", "notice", lockAction+"代理自动切换线路 "+lane, map[string]string{
+		a.recordAudit("operation", "notice", lockAction+" proxy auto-switch line "+lane, map[string]string{
 			"lane": lane, "locked": strconv.FormatBool(body.Locked), "client": requestClientIP(r),
 		})
 		writeJSON(w, a.sub.autopilot.Snapshot())

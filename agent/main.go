@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"homelab-agent/internal/auth"
 	"homelab-agent/internal/guardian"
+	"homelab-agent/internal/homezone"
 	"log"
 	"net"
 	"net/http"
@@ -32,7 +33,7 @@ type Config struct {
 
 var (
 	lanSpeedChunk []byte
-	cstZone       = time.FixedZone("Asia/Shanghai", 8*3600)
+	cstZone       = homezone.Zone
 )
 
 func (g gzipResponseWriter) Unwrap() http.ResponseWriter { return g.ResponseWriter }

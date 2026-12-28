@@ -290,7 +290,7 @@ func TestRestrictionsShareNetworkChangeSlot(t *testing.T) {
 		{"/api/v1/control/device", `{"action":"lan","mac":"` + tKid + `","duration":"forever"}`},
 		{"/api/v1/control/emergency", `{}`},
 	} {
-		if code, body := ctlCall(t, h, lan, tc[0], tc[1]); code != 409 || !strings.Contains(body, "网络配置正在变更") {
+		if code, body := ctlCall(t, h, lan, tc[0], tc[1]); code != 409 || !strings.Contains(body, "the network configuration is changing") {
 			t.Fatalf("%s %s ran beside a network change: %d %s", tc[0], tc[1], code, body)
 		}
 	}
@@ -303,7 +303,7 @@ func TestRestrictionsShareNetworkChangeSlot(t *testing.T) {
 	if code, _ := ctlCall(t, h, lan, "/api/v1/control/prepare", `{"action":"clear"}`); code != 200 {
 		t.Fatal("prepare", code)
 	}
-	if code, body := ctlCall(t, h, lan, "/api/v1/control/clear", `{}`); code != 403 || strings.Contains(body, "网络配置") {
+	if code, body := ctlCall(t, h, lan, "/api/v1/control/clear", `{}`); code != 403 || strings.Contains(body, "network configuration") {
 		t.Fatal("clear was held back", code, body)
 	}
 	if code, _ := ctlCall(t, h, lan, "/api/v1/control/status", ""); code != 200 {

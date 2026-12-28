@@ -159,7 +159,7 @@ func HandleLogStream(w http.ResponseWriter, r *http.Request, client *http.Client
 	}
 	if !trySlot(logSlots) {
 		w.Header().Set("Retry-After", "3")
-		httpx.WriteAPIError(w, http.StatusTooManyRequests, httpx.CodeBusy, "同时最多查看 2 路实时日志")
+		httpx.WriteAPIError(w, http.StatusTooManyRequests, httpx.CodeBusy, "at most 2 live log streams can be viewed at the same time")
 		return
 	}
 	defer func() {
@@ -174,7 +174,7 @@ func HandleLogStream(w http.ResponseWriter, r *http.Request, client *http.Client
 	who, ok := Identify(idCtx, client, r.URL.Query().Get("id"))
 	idCancel()
 	if !ok {
-		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "无法确认容器")
+		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "cannot confirm the container")
 		return
 	}
 	// No client timeout: the stream lives until the request context ends,
@@ -184,12 +184,12 @@ func HandleLogStream(w http.ResponseWriter, r *http.Request, client *http.Client
 		fmt.Sprintf("http://docker/containers/%s/logs?follow=1&stdout=1&stderr=1&timestamps=1&tail=%d", url.PathEscape(who.ID), tail), nil)
 	resp, err := stream.Do(req)
 	if err != nil {
-		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "无法读取容器日志")
+		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "cannot read container logs")
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
-		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "无法读取容器日志")
+		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "cannot read container logs")
 		return
 	}
 	if writeTimeout <= 0 {

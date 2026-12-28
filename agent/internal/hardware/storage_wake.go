@@ -298,14 +298,14 @@ func FormatWakeAudit(ev *WakeEvent) (string, map[string]string) {
 		"holders": strings.Join(ev.Holders, ", "),
 		"homelab": ev.Internal,
 	}
-	summary := "机械盘被唤醒"
+	summary := "the HDD was woken up"
 	if ev.Inferred {
 		// Never seen in standby: a long silence ended, which is not proof of a spin-up.
-		summary = "机械盘长时间静默后恢复读写"
+		summary = "the HDD resumed read/write after a long idle period"
 		fields["inferred"] = "1"
 	}
 	if ev.Internal != "" {
-		summary += "（" + ev.Internal + "）"
+		summary += " (" + ev.Internal + ")"
 	}
 	return summary, fields
 }

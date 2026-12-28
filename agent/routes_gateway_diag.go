@@ -123,7 +123,7 @@ func writeCPUFreqGovernor(base, gov string) error {
 		written++
 	}
 	if written == 0 {
-		return errors.New("未找到可调节的 CPU 核心")
+		return errors.New("no adjustable CPU cores found")
 	}
 	return nil
 }
@@ -139,7 +139,7 @@ func (h gatewayDiagRoutes) handleCPUFreqPost(w http.ResponseWriter, r *http.Requ
 		Governor string `json:"governor"`
 	}
 	if err := decodeJSONBody(w, r, &req, 2048); err != nil {
-		writeDecodeJSONError(w, err, "请求参数格式错误")
+		writeDecodeJSONError(w, err, "invalid request parameter format")
 		return
 	}
 	gov := strings.TrimSpace(req.Governor)
@@ -149,20 +149,20 @@ func (h gatewayDiagRoutes) handleCPUFreqPost(w http.ResponseWriter, r *http.Requ
 
 	cur := readCPUFreqStatus(sysfsCPUBase)
 	if !cur.Available {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "当前内核不支持 CPU 调频")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "the current kernel does not support CPU frequency scaling")
 		return
 	}
 	if !slices.Contains(cur.Governors, gov) {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "不支持的调频策略")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "unsupported CPU frequency scaling policy")
 		return
 	}
 	if err := writeCPUFreqGovernor(sysfsCPUBase, gov); err != nil {
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "写入调频策略失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to write the frequency scaling policy")
 		return
 	}
 
 	persisted, persistWarning := h.persistCPUFreqUCI(gov)
-	h.deps.RecordAudit("operation", "notice", "切换 CPU 调频策略", map[string]string{
+	h.deps.RecordAudit("operation", "notice", "switch CPU frequency scaling policy", map[string]string{
 		"action": "cpufreq", "governor": gov, "persisted": strconv.FormatBool(persisted), "client": requestClientIP(r),
 	})
 	next := readCPUFreqStatus(sysfsCPUBase)
@@ -175,21 +175,21 @@ func (h gatewayDiagRoutes) handleCPUFreqPost(w http.ResponseWriter, r *http.Requ
 
 func (h gatewayDiagRoutes) persistCPUFreqUCI(gov string) (bool, string) {
 	if !installedRouter {
-		return false, "已即时生效（非网关环境未写入开机持久化）"
+		return false, "in effect immediately (boot persistence not written in a non-gateway environment)"
 	}
 	uciMu := h.deps.UCIMu()
 	uciMu.Lock()
 	defer uciMu.Unlock()
 	if !cleanUCI("cpufreq") {
-		return false, "已即时生效，但存在未提交的 cpufreq 配置，未写入开机持久化"
+		return false, "in effect immediately, but uncommitted cpufreq configuration exists, boot persistence not written"
 	}
 	if err := cmdRunTimeout(3*time.Second, "uci", "set", "cpufreq.@cpufreq[0].governor="+gov); err != nil {
 		_ = cmdRunTimeout(2*time.Second, "uci", "revert", "cpufreq")
-		return false, "已即时生效，但持久化配置写入失败"
+		return false, "in effect immediately, but persisting the configuration failed"
 	}
 	if err := cmdRunTimeout(3*time.Second, "uci", "commit", "cpufreq"); err != nil {
 		_ = cmdRunTimeout(2*time.Second, "uci", "revert", "cpufreq")
-		return false, "已即时生效，但持久化配置提交失败"
+		return false, "in effect immediately, but committing the persisted configuration failed"
 	}
 	return true, ""
 }
@@ -269,9 +269,9 @@ func parseOTACheckResult(currentVersion string, stdout []byte, exitCode int, run
 	default:
 		res.Status = "error"
 		if runErr != nil {
-			res.Error = "检查更新失败，请稍后重试"
+			res.Error = "update check failed, please retry later"
 		} else {
-			res.Error = fmt.Sprintf("检查更新返回异常状态 (%d)", exitCode)
+			res.Error = fmt.Sprintf("the update check returned an abnormal status (%d)", exitCode)
 		}
 	}
 	return res
@@ -307,7 +307,7 @@ func (h gatewayDiagRoutes) handleOTAPost(w http.ResponseWriter, r *http.Request)
 	ops.otaMu.Lock()
 	if ops.otaRunning {
 		ops.otaMu.Unlock()
-		writeAPIError(w, http.StatusTooManyRequests, httpx.CodeBusy, "正在检查固件更新，请稍候")
+		writeAPIError(w, http.StatusTooManyRequests, httpx.CodeBusy, "checking for firmware updates, please wait")
 		return
 	}
 	ops.otaRunning = true
@@ -341,10 +341,10 @@ func checkOpenWrtRelease(ctx context.Context, curVer string) otaCheckResult {
 	raw, _ := os.ReadFile(openwrtRelPath)
 	installed := openwrtVerRe.FindStringSubmatch(openWrtReleaseFields(raw)["DISTRIB_RELEASE"])
 	if installed == nil {
-		res.Error = "当前不是 OpenWrt 正式版，无法比较版本"
+		res.Error = "this is not an official OpenWrt release, cannot compare versions"
 		return res
 	}
-	res.Error = "检查更新失败，请稍后重试"
+	res.Error = "update check failed, please retry later"
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, openwrtVersionsURL, nil)
 	if err != nil {
 		return res

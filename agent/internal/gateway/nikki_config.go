@@ -99,7 +99,7 @@ func RenderNikkiRules(origBytes []byte, rules []string, expectedVersion string) 
 	sum := sha256.Sum256(origBytes)
 	curVer := hex.EncodeToString(sum[:8])
 	if curVer != expectedVersion {
-		return origBytes, fmt.Errorf("CONFLICT: 规则已被其他窗口修改，请刷新后重试")
+		return origBytes, fmt.Errorf("CONFLICT: the rule was modified in another window, please refresh and retry")
 	}
 	lines := strings.Split(string(origBytes), "\n")
 	var out []string

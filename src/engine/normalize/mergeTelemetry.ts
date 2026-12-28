@@ -48,7 +48,11 @@ export function mergeLiveTelemetry(
   const sampledAt = finiteNum(live?.timestamp) ?? Date.now();
   const rawPorts = Array.isArray(live?.ports) ? live.ports : [];
   const wanPort = rawPorts.find(
-    (p) => p && typeof p === "object" && typeof p.id === "string" && p.id.toLowerCase() === "eth0"
+    (p) =>
+      p &&
+      typeof p === "object" &&
+      typeof p.id === "string" &&
+      (p.role === "wan" || p.id.toLowerCase() === "eth0")
   );
   const downMbps = wanPort && wanPort.ratesValid !== false ? finiteNum(wanPort.rxMbps) : undefined;
   const upMbps = wanPort && wanPort.ratesValid !== false ? finiteNum(wanPort.txMbps) : undefined;

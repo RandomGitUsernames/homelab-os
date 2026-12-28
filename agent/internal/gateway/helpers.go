@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"homelab-agent/internal/homezone"
 	"io"
 	"os"
 	"path/filepath"
@@ -16,7 +17,7 @@ import (
 	"homelab-agent/internal/sysx"
 )
 
-var cstZone = time.FixedZone("CST", 8*3600)
+var cstZone = homezone.Zone
 
 // ClientMaps holds mutex-guarded references to the host agent's identity lookup maps.
 type ClientMaps struct {

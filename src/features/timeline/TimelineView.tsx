@@ -443,7 +443,7 @@ export function TimelineView({ mac, onSelectMac, onSelectClient, onBack }: {
     const q = query.trim().toLowerCase();
     return clients
       .filter((c) => c.mac && (!q || [c.alias, c.name, c.ip, c.mac].some((v) => v?.toLowerCase().includes(q))))
-      .sort((a, b) => Number(b.online) - Number(a.online) || (a.alias || a.name).localeCompare(b.alias || b.name, "zh-CN"));
+      .sort((a, b) => Number(b.online) - Number(a.online) || (a.alias || a.name).localeCompare(b.alias || b.name, "en"));
   }, [clients, query]);
   const known = clients.find((c) => c.mac?.toUpperCase() === mac);
   const macName = known ? known.alias || known.name : mac;

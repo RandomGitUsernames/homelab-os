@@ -2,7 +2,6 @@ package main
 
 import (
 	"net"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -88,7 +87,7 @@ func readDHCPLeases(
 	hasDhcpLease := make(map[string]bool)
 	nowUnix := time.Now().Unix()
 
-	b, err := os.ReadFile("/tmp/dhcp.leases")
+	b, err := readGatewayLeaseBytes()
 	if err != nil {
 		return byMAC, hasDhcpLease
 	}
@@ -115,13 +114,15 @@ func readDHCPLeases(
 		}
 		_, isFixed := staticMACs[mac]
 		byMAC[mac] = &ClientTelemetry{
-			MAC:        mac,
-			IP:         f[2],
-			Hostname:   host,
-			FixedIP:    isFixed,
-			Online:     connsByIP[f[2]] > 0, // Lease alone is identity; live evidence sets Online=true
+			MAC:      mac,
+			IP:       f[2],
+			Hostname: host,
+			FixedIP:  isFixed,
+			// A lease is identity only. Presence and medium require positive
+			// evidence (Wi-Fi association or a fresh neighbor entry), applied later.
+			Online:     false,
 			Interface:  "br-lan",
-			Band:       "wired",
+			Band:       "unknown",
 			UplinkNode: "router",
 			Conns:      connsByIP[f[2]],
 		}
@@ -173,7 +174,6 @@ func mergeIPv4NeighborLines(
 ) (map[string]bool, map[string]bool, map[string]map[string]struct{}) {
 	neighReachable := make(map[string]bool)
 	neighFailed := make(map[string]bool)
-	neighFailedIP := make(map[string]bool)
 	ipClaims := make(map[string]map[string]struct{}, len(byMAC))
 	for mac, c := range byMAC {
 		if c != nil {
@@ -195,7 +195,6 @@ func mergeIPv4NeighborLines(
 		}
 		state := f[len(f)-1]
 		if state == "FAILED" || state == "INCOMPLETE" {
-			neighFailedIP[ip] = true
 			if mac != "" {
 				neighFailed[mac] = true
 				if c, ok := byMAC[mac]; ok {
@@ -221,7 +220,9 @@ func mergeIPv4NeighborLines(
 			neighReachable[mac] = true
 		}
 		if c, ok := byMAC[mac]; ok {
-			if activeReach || (c.Conns > 0 && !neighFailedIP[c.IP]) {
+			// Only a fresh neighbor confirmation proves presence; a lingering
+			// conntrack entry behind a STALE neighbor does not.
+			if activeReach {
 				c.Online = true
 			}
 			c.Conns = connsByIP[c.IP]
@@ -242,13 +243,15 @@ func mergeIPv4NeighborLines(
 			host = ap.Hostname
 		}
 		byMAC[mac] = &ClientTelemetry{
-			MAC:        mac,
-			IP:         n.ip,
-			Hostname:   host,
-			FixedIP:    isFixed,
-			Online:     true,
+			MAC:      mac,
+			IP:       n.ip,
+			Hostname: host,
+			FixedIP:  isFixed,
+			// Rank 2+ means fresh neighbor confirmation or current Wi-Fi
+			// association; a bare conntrack count (rank 1) is not proof of presence.
+			Online:     n.rank >= 2,
 			Interface:  "br-lan",
-			Band:       "wired",
+			Band:       "unknown",
 			UplinkNode: "router",
 			Conns:      n.conns,
 		}
@@ -369,6 +372,9 @@ func buildClientsAndIPv4Maps(
 	nextIPToName := make(map[string]string, len(byMAC)*2)
 	nextIPToMac := make(map[string]string, len(byMAC)*2)
 	nextMacToIPv4 := make(map[string]string, len(byMAC))
+	if a.clients.lastKnownTypes == nil {
+		a.clients.lastKnownTypes = make(map[string]clientLastKnown)
+	}
 
 	for mac, c := range byMAC {
 		if bestByIP[c.IP] != mac {
@@ -395,9 +401,26 @@ func buildClientsAndIPv4Maps(
 			} else if !neighReachable[mac] && c.Conns == 0 {
 				c.Online = false
 			}
-		} else if c.Band == "wired" {
-			c.SSID = "有线直连 (ETH)"
+			a.clients.lastKnownTypes[mac] = clientLastKnown{Band: ap.Band, SSID: ap.SSID, UplinkNode: ap.UplinkNode}
+		} else if neighReachable[mac] {
+			// Freshly confirmed L3 presence with no association on any probed AP:
+			// the device sits on the wired side. Online status is recorded here
+			// independently of the band.
+			c.Band = "wired"
+			c.SSID = "Wired (Ethernet)"
+			c.UplinkNode = "router"
+			c.Online = true
+			a.clients.lastKnownTypes[mac] = clientLastKnown{Band: "wired", SSID: "Wired (Ethernet)", UplinkNode: "router"}
+		} else if lk, ok := a.clients.lastKnownTypes[mac]; ok {
+			// No current positive evidence (stale/failed neighbor, no association):
+			// keep the last known connection type for this offline device rather
+			// than guessing "wired". Online stays false unless other evidence set it.
+			c.Band = lk.Band
+			c.SSID = lk.SSID
+			c.UplinkNode = lk.UplinkNode
 		}
+		// Otherwise the band stays "unknown": the device was never positively
+		// observed on a medium, so nothing may claim it is wired.
 		if apNode, ok := a.siteConfig().APByMAC(mac); ok {
 			if apNode.UplinkNode != "" {
 				c.UplinkNode = apNode.UplinkNode

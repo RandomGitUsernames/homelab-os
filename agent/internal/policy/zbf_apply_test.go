@@ -214,7 +214,7 @@ exit 0
 
 	// Case 1: No IoT MACs -> cleans tables and reports saved.
 	applied, msg, enf := ApplyZoneFirewallNFT(context.Background(), site, true, rules, nil)
-	if applied || !strings.Contains(msg, "尚未标记 IoT") || !enf["zbf-ext-gw-drop"] {
+	if applied || !strings.Contains(msg, "no device is marked with the IoT role") || !enf["zbf-ext-gw-drop"] {
 		t.Fatalf("no-mac apply mismatch: applied=%v msg=%q enf=%v", applied, msg, enf)
 	}
 
@@ -223,13 +223,13 @@ exit 0
 		{ID: "zbf-vpn-int-ok", SrcZone: "vpn", DstZone: "internal", Action: "allow", Enabled: true},
 	}
 	applied, msg, enf = ApplyZoneFirewallNFT(context.Background(), site, true, noIoTRules, macs)
-	if !applied || !strings.Contains(msg, "已清空") || !enf["zbf-vpn-int-ok"] {
+	if !applied || !strings.Contains(msg, "rules cleared") || !enf["zbf-vpn-int-ok"] {
 		t.Fatalf("empty-rules apply mismatch: applied=%v msg=%q enf=%v", applied, msg, enf)
 	}
 
 	// Case 3: Both inet and bridge succeed.
 	applied, msg, enf = ApplyZoneFirewallNFT(context.Background(), site, true, rules, macs)
-	if !applied || !strings.Contains(msg, "生效") || !enf["zbf-iot-ext-block"] || !enf["zbf-iot-int-block"] {
+	if !applied || !strings.Contains(msg, "isolation applied") || !enf["zbf-iot-ext-block"] || !enf["zbf-iot-int-block"] {
 		t.Fatalf("full apply mismatch: applied=%v msg=%q enf=%v", applied, msg, enf)
 	}
 
@@ -507,7 +507,7 @@ func TestDeviceRescueAndPlanHelpers(t *testing.T) {
 	}
 	rec := DevicePolicyRecord{MAC: "02:00:00:00:00:42", DownMbps: -1}
 	err := ValidateGeneric(&rec, DefaultTopology(testSiteConfig), idFn, idFn)
-	if err == nil || !strings.Contains(err.Error(), "限速范围") {
+	if err == nil || !strings.Contains(err.Error(), "rate limit range") {
 		t.Fatalf("ValidateGeneric err = %v", err)
 	}
 
@@ -664,7 +664,7 @@ func TestRescueCertAndHandlerPaths(t *testing.T) {
 	req.TLS = &tls.ConnectionState{}
 	rec = httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "HomeLab 恢复") {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "HomeLab recovery") {
 		t.Fatalf("GET / status=%d body=%q", rec.Code, rec.Body.String())
 	}
 

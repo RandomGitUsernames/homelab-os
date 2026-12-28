@@ -302,7 +302,7 @@ func (s *ClientAuditStore) pruneDiskLocked() {
 }
 
 func isWiredFallbackSSID(ssid string) bool {
-	return strings.Contains(ssid, "有线直连")
+	return strings.Contains(ssid, "Wired (Ethernet)")
 }
 
 func ClientDisplayName(c model.ClientTelemetry) string {

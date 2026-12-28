@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -38,18 +39,30 @@ func (h dockerRoutes) register(mux *http.ServeMux) {
 			if tail == "" {
 				tail = "80"
 			}
+			if splitGateway() {
+				if _, err := strconv.Atoi(tail); err != nil {
+					tail = "80"
+				}
+				out, logErr := runGatewayDockerOut(r.Context(), "logs", "--tail", tail, "--timestamps", id)
+				lines := []string{}
+				if logErr == nil {
+					lines = strings.Split(strings.TrimRight(string(out), "\n"), "\n")
+				}
+				writeJSON(w, map[string]any{"ok": logErr == nil, "lines": lines})
+				return
+			}
 			u := fmt.Sprintf("http://docker/containers/%s/logs?stdout=1&stderr=1&tail=%s&timestamps=1", url.PathEscape(id), url.QueryEscape(tail))
 			resp, err := a.life.dockerClient.Get(u)
 			if err != nil {
 				log.Printf("docker logs request failed (%s): %v", id, err)
-				writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "读取容器日志失败")
+				writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "failed to read container logs")
 				return
 			}
 			defer resp.Body.Close()
 			raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 512*1024))
 			if readErr != nil {
 				log.Printf("docker logs read failed (%s): %v", id, readErr)
-				writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "读取容器日志失败")
+				writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "failed to read container logs")
 				return
 			}
 			writeJSON(w, map[string]any{"ok": resp.StatusCode < 400, "lines": stripDockerMuxHeaders(raw)})
@@ -63,16 +76,20 @@ func (h dockerRoutes) register(mux *http.ServeMux) {
 			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid action")
 			return
 		}
+		if splitGateway() {
+			remoteDockerAction(a, w, r, id, action)
+			return
+		}
 		info, reqErr := http.NewRequestWithContext(r.Context(), "GET", "http://docker/containers/"+id+"/json", nil)
 		if reqErr != nil {
 			log.Printf("docker inspect request build failed (%s): %v", id, reqErr)
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "无法构造容器检查请求")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "cannot build the container inspect request")
 			return
 		}
 		inspect, err := a.life.dockerClient.Do(info)
 		if err != nil {
 			log.Printf("docker inspect request failed (%s): %v", id, err)
-			writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "无法确认容器")
+			writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "cannot confirm the container")
 			return
 		}
 		var item struct{ ID, Name string }
@@ -83,7 +100,7 @@ func (h dockerRoutes) register(mux *http.ServeMux) {
 			err = json.Unmarshal(rawInspect, &item)
 		}
 		if err != nil || inspect.StatusCode != 200 || item.Name == "" || len(item.ID) != 64 || !dockerContainerID.MatchString(item.ID) || !strings.HasPrefix(item.ID, id) {
-			writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "无法确认容器")
+			writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "cannot confirm the container")
 			return
 		}
 		name := strings.TrimPrefix(item.Name, "/")
@@ -96,13 +113,13 @@ func (h dockerRoutes) register(mux *http.ServeMux) {
 		req, reqErr := http.NewRequestWithContext(r.Context(), http.MethodPost, fmt.Sprintf("http://docker/containers/%s/%s", url.PathEscape(id), action), nil)
 		if reqErr != nil {
 			log.Printf("docker action request build failed (%s/%s): %v", id, action, reqErr)
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "无法构造容器操作请求")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "cannot build the container operation request")
 			return
 		}
 		resp, err := a.life.dockerActionClient.Do(req)
 		if err != nil {
 			log.Printf("docker action %s failed (%s): %v", action, id, err)
-			writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "容器操作请求失败")
+			writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "container operation request failed")
 			return
 		}
 		defer resp.Body.Close()
@@ -120,4 +137,39 @@ func (h dockerRoutes) register(mux *http.ServeMux) {
 	})
 
 	// ==================== NIKKI / MIHOMO CONTROL ====================
+}
+
+// remoteDockerAction performs container lifecycle actions on the gateway over SSH
+// in split deployments (inspect-confirm -> guard -> action -> audit).
+func remoteDockerAction(a *Agent, w http.ResponseWriter, r *http.Request, id, action string) {
+	out, err := runGatewayDockerOut(r.Context(), "inspect", "--format", "{{.Id}} {{.Name}}", id)
+	if err != nil {
+		log.Printf("docker remote inspect failed (%s): %v", id, err)
+		writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "Cannot confirm container")
+		return
+	}
+	fields := strings.Fields(strings.TrimSpace(out))
+	if len(fields) < 2 || !dockerContainerID.MatchString(fields[0]) || !strings.HasPrefix(fields[0], id) {
+		writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "Cannot confirm container")
+		return
+	}
+	name := strings.TrimPrefix(fields[1], "/")
+	db := dockerBridge{a}
+	if code, why := db.dockerActionGuard(r, name, action); code != 0 {
+		writeAPIError(w, code, apiErrorCodeForStatus(code), why)
+		return
+	}
+	if _, actErr := runGatewayDockerOut(r.Context(), action, fields[0]); actErr != nil {
+		log.Printf("docker remote action %s failed (%s): %v", action, id, actErr)
+		db.auditDockerAction(r, name, action, 500)
+		writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "Container action failed")
+		return
+	}
+	db.auditDockerAction(r, name, action, 200)
+	dockers := db.readDocker()
+	a.cache.mu.Lock()
+	a.cache.cachedDocker = dockers
+	a.cache.mu.Unlock()
+	a.publishTelemetryOnce()
+	writeJSON(w, map[string]any{"ok": true, "status": 200})
 }

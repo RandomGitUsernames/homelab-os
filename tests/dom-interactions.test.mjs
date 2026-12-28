@@ -619,7 +619,9 @@ test("DOM09: Malformed telemetry payload skips invalid items and pollVisible rec
     15,
     true,
   );
-  await new Promise((r) => setTimeout(r, 80));
+  // 300ms at a 15ms interval leaves ~20 ticks; even heavily loaded CI still
+  // gets several callbacks, so calls>=2 keeps proving the loop survived the throw.
+  await new Promise((r) => setTimeout(r, 300));
   stop();
   assert.ok(calls >= 2, `Expected pollVisible to continue after throw, got calls=${calls}`);
 });

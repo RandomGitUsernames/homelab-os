@@ -243,7 +243,7 @@ func ParseBluetooth(raw []byte) BTSnapshot {
 		}
 	}
 	if len(devices) == 0 && len(gateways) == 0 {
-		return BTSnapshot{Reason: "无可识别的蓝牙日志"}
+		return BTSnapshot{Reason: "no recognizable Bluetooth logs"}
 	}
 	s := BTSnapshot{Available: true, Gateways: []BTGateway{}, Devices: []BTDevice{}}
 	for _, id := range slices.Sorted(maps.Keys(gateways)) {
@@ -325,7 +325,7 @@ func (b *BluetoothStore) View(ctx context.Context, deps BluetoothDeps) (BTSnapsh
 	b.aliasMu.Lock()
 	defer b.aliasMu.Unlock()
 	if err := b.loadAliasesLocked(b.resolveAliasPath(deps)); err != nil {
-		return BTSnapshot{ReadAt: s.ReadAt, Reason: "蓝牙别名读取失败"}, nil
+		return BTSnapshot{ReadAt: s.ReadAt, Reason: "Bluetooth alias read failed"}, nil
 	}
 	s.Devices = slices.Clone(s.Devices)
 	for i := range s.Devices {
@@ -377,7 +377,7 @@ func (b *BluetoothStore) Loop(deps BluetoothDeps) {
 		} else {
 			err = ErrToolUnavailable
 		}
-		s := BTSnapshot{Reason: "蓝牙网关日志不可用"}
+		s := BTSnapshot{Reason: "Bluetooth gateway logs unavailable"}
 		if err == nil {
 			s = ParseBluetooth(raw)
 			haDir := ""
@@ -388,9 +388,9 @@ func (b *BluetoothStore) Loop(deps BluetoothDeps) {
 				AddBluetoothNames(&s, haDir)
 			}
 		} else if errors.Is(err, ErrToolBusy) {
-			s.Reason = "网关读取繁忙"
+			s.Reason = "the gateway is busy reading"
 		} else if errors.Is(err, ErrToolTimeout) {
-			s.Reason = "网关读取超时"
+			s.Reason = "gateway read timed out"
 		}
 		if ctx.Err() == nil && deps.ObserveStatus != nil {
 			deps.ObserveStatus(s.Available)
@@ -460,7 +460,7 @@ func (b *BluetoothStore) RegisterRoutes(mux *http.ServeMux, deps BluetoothDeps) 
 			return
 		}
 		if deps.Ctx == nil || deps.Ctx() == nil {
-			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "蓝牙采集不可用")
+			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "Bluetooth collection unavailable")
 			return
 		}
 		s, err := b.View(r.Context(), deps)
@@ -474,15 +474,15 @@ func (b *BluetoothStore) RegisterRoutes(mux *http.ServeMux, deps BluetoothDeps) 
 			Alias *string
 		}
 		if err := httpx.DecodeJSONBody(w, r, &body, 1024); err != nil {
-			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeInvalidJSON, "请求格式无效")
+			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeInvalidJSON, "invalid request format")
 			return
 		}
 		if !btID.MatchString(body.DID) || body.Alias == nil || utf8.RuneCountInString(*body.Alias) > 64 {
-			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "设备标识或别名无效")
+			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid device identifier or alias")
 			return
 		}
 		if err := b.SaveAlias(b.resolveAliasPath(deps), body.DID, strings.TrimSpace(*body.Alias)); err != nil {
-			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "蓝牙别名保存失败")
+			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "Bluetooth alias save failed")
 			return
 		}
 		httpx.WriteJSON(w, map[string]bool{"ok": true})

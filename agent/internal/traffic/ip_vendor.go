@@ -104,7 +104,7 @@ func (r *IPVendorResolver) Save() error {
 	r.mu.RLock()
 	if r.corrupt {
 		r.mu.RUnlock()
-		return errors.New("ip-vendors.json 已损坏并备份，为防止覆盖历史记录已拒绝写入")
+		return errors.New("ip-vendors.json was corrupted and backed up; write refused to avoid overwriting historical records")
 	}
 	snap := make(map[string]IPVendorInfo, len(r.cache))
 	for k, v := range r.cache {
@@ -367,15 +367,15 @@ func probeSingleIPVendor(ctx context.Context, ip string) IPVendorInfo {
 	// Fast-path well-known static DNS / IoT endpoints
 	switch ip {
 	case "223.5.5.5", "223.6.6.6", "2400:3200::1", "2400:3200:baba::1":
-		return IPVendorInfo{IP: ip, CertDomain: "dns.alidns.com", Vendor: "阿里 DNS", VendorID: "alibaba", Color: "#ea580c", Source: "known", UpdatedAt: nowUnix}
+		return IPVendorInfo{IP: ip, CertDomain: "dns.alidns.com", Vendor: "Alibaba DNS", VendorID: "alibaba", Color: "#ea580c", Source: "known", UpdatedAt: nowUnix}
 	case "119.29.29.29", "120.53.53.53":
-		return IPVendorInfo{IP: ip, CertDomain: "doh.pub", Vendor: "腾讯 DNSPod", VendorID: "tencent", Color: "#10b981", Source: "known", UpdatedAt: nowUnix}
+		return IPVendorInfo{IP: ip, CertDomain: "doh.pub", Vendor: "Tencent DNSPod", VendorID: "tencent", Color: "#10b981", Source: "known", UpdatedAt: nowUnix}
 	case "1.1.1.1", "1.0.0.1", "2606:4700:4700::1111":
 		return IPVendorInfo{IP: ip, CertDomain: "one.one.one.one", Vendor: "Cloudflare DNS", VendorID: "cloudflare", Color: "#f59e0b", Source: "known", UpdatedAt: nowUnix}
 	case "8.8.8.8", "8.8.4.4", "2001:4860:4860::8888":
 		return IPVendorInfo{IP: ip, CertDomain: "dns.google", Vendor: "Google DNS", VendorID: "google", Color: "#3b82f6", Source: "known", UpdatedAt: nowUnix}
 	case "47.116.178.210", "47.116.198.59":
-		return IPVendorInfo{IP: ip, CertDomain: "m2.tuyacn.com", Vendor: "涂鸦智能云", VendorID: "tuya", Color: "#f97316", Source: "known", UpdatedAt: nowUnix}
+		return IPVendorInfo{IP: ip, CertDomain: "m2.tuyacn.com", Vendor: "Tuya Smart Cloud", VendorID: "tuya", Color: "#f97316", Source: "known", UpdatedAt: nowUnix}
 	}
 
 	var certDomain, certOrg, ptrName string
@@ -481,21 +481,21 @@ func classifyIPMetadata(cn, org string, sans []string, ptr string) (vendorID, la
 		keywords []string
 	}
 	matchers := []matcher{
-		{"bytedance", "抖音 / 字节", "#f43f5e", []string{"snssdk", "douyin", "bytedance", "byteimg", "bytetos", "bytedns", "larksuite", "feishu", "volcengine", "toutiao", "pstatp", "tiktok", "zijieapi", "doubao"}},
-		{"tencent", "微信 / 腾讯", "#10b981", []string{"tencent", "qq.com", "wechat", "weixin", "myqcloud", "gtimg", "qpic", "qlogo", "dnspod"}},
-		{"alibaba", "阿里 / 淘宝 / 夸克", "#ea580c", []string{"alibaba", "aliyun", "alicdn", "taobao", "tmall", "alipay", "quark", "ucweb", "tbcdn", "amap", "dingtalk", "youku", "alipan"}},
-		{"huawei", "华为云 CDN", "#ef4444", []string{"huawei", "cdnhwc", "dbankcdn", "hicloud"}},
-		{"xiaomi", "小米 / 米家", "#f97316", []string{"xiaomi", "miwifi", "mijia", "miot", ".mi.com", "miui"}},
+		{"bytedance", "Douyin / ByteDance", "#f43f5e", []string{"snssdk", "douyin", "bytedance", "byteimg", "bytetos", "bytedns", "larksuite", "feishu", "volcengine", "toutiao", "pstatp", "tiktok", "zijieapi", "doubao"}},
+		{"tencent", "WeChat / Tencent", "#10b981", []string{"tencent", "qq.com", "wechat", "weixin", "myqcloud", "gtimg", "qpic", "qlogo", "dnspod"}},
+		{"alibaba", "Alibaba / Taobao / Quark", "#ea580c", []string{"alibaba", "aliyun", "alicdn", "taobao", "tmall", "alipay", "quark", "ucweb", "tbcdn", "amap", "dingtalk", "youku", "alipan"}},
+		{"huawei", "Huawei Cloud CDN", "#ef4444", []string{"huawei", "cdnhwc", "dbankcdn", "hicloud"}},
+		{"xiaomi", "Xiaomi / Mi Home", "#f97316", []string{"xiaomi", "miwifi", "mijia", "miot", ".mi.com", "miui"}},
 		{"apple", "Apple / iCloud", "#64748b", []string{"apple", "icloud", "mzstatic", "aaplimg", "cdn-apple"}},
-		{"bilibili", "B站 / Bilibili", "#ec4899", []string{"bilibili", "hdslb", "bilivideo", "biliapi"}},
-		{"baidu", "百度", "#2563eb", []string{"baidu", "bdstatic", "bcebos", "baidubce"}},
+		{"bilibili", "Bilibili", "#ec4899", []string{"bilibili", "hdslb", "bilivideo", "biliapi"}},
+		{"baidu", "Baidu", "#2563eb", []string{"baidu", "bdstatic", "bcebos", "baidubce"}},
 		{"google", "Google", "#3b82f6", []string{"google", "gstatic", "1e100", "youtube", "googlevideo", "ytimg"}},
 		{"cloudflare", "Cloudflare", "#f59e0b", []string{"cloudflare", "workers.dev", "pages.dev"}},
 		{"microsoft", "Microsoft", "#0284c7", []string{"microsoft", "azure", "msedge", "office", "live.com", "windows"}},
-		{"social", "社交 / X / TG", "#0ea5e9", []string{"twitter", "x.com", "twimg", "telegram", "xiaohongshu", "xhscdn", "weibo", "sina", "zhihu", "discord", "reddit"}},
-		{"streaming", "流媒体 / 影音", "#e11d48", []string{"mgtv", "iqiyi", "netflix", "spotify", "xgimi", "kugou", "netease", "music.163"}},
+		{"social", "Social / X / TG", "#0ea5e9", []string{"twitter", "x.com", "twimg", "telegram", "xiaohongshu", "xhscdn", "weibo", "sina", "zhihu", "discord", "reddit"}},
+		{"streaming", "Streaming and media", "#e11d48", []string{"mgtv", "iqiyi", "netflix", "spotify", "xgimi", "kugou", "netease", "music.163"}},
 		{"ai", "AI / LLM", "#8b5cf6", []string{"openai", "anthropic", "claude", "cursor", "deepseek", "moonshot", "kimi"}},
-		{"ecommerce", "京东 / 拼多多 / 美团", "#f59e0b", []string{"jd.com", "360buy", "pinduoduo", "yangkeduo", "meituan", "dianping", "kuaishou", "kwai"}},
+		{"ecommerce", "JD / Pinduoduo / Meituan", "#f59e0b", []string{"jd.com", "360buy", "pinduoduo", "yangkeduo", "meituan", "dianping", "kuaishou", "kwai"}},
 	}
 
 	for _, m := range matchers {

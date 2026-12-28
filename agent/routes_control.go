@@ -72,55 +72,57 @@ func ctlRestricts(r *http.Request) bool {
 
 func ctlFail(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errCtlUnsupported):
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: device controls are disabled (the gateway is a separate device)")
 	case errors.Is(err, errCtlUnavailable):
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "仅限网关")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "gateway only")
 	case errors.Is(err, errCtlDisarmed):
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeDisarmed, "管控写入尚未开放")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeDisarmed, "control writes are not open yet")
 	case errors.Is(err, errCtlBusy):
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeBusy, "正在处理另一项变更，请重试")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeBusy, "another change is being processed, please retry")
 	case errors.Is(err, errCtlImmune):
-		writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "网关、接入点与当前操作设备不可限制")
+		writeAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "the gateway, access points and the current operating device cannot be restricted")
 	case errors.Is(err, errCtlOperator):
-		writeAPIError(w, http.StatusForbidden, httpx.CodeOperatorUnverified, "无法确认当前操作设备")
+		writeAPIError(w, http.StatusForbidden, httpx.CodeOperatorUnverified, "cannot verify the current operating device")
 	case errors.Is(err, errCtlTicket):
-		writeAPIError(w, http.StatusForbidden, httpx.CodeInvalidTicket, "确认已失效，请重新操作")
+		writeAPIError(w, http.StatusForbidden, httpx.CodeInvalidTicket, "the confirmation expired, please perform the operation again")
 	case errors.Is(err, errCtlFull):
-		writeAPIError(w, http.StatusConflict, httpx.CodeLimitReached, "受限设备数量已达上限")
+		writeAPIError(w, http.StatusConflict, httpx.CodeLimitReached, "the restricted device count reached the limit")
 	case errors.Is(err, errCtlKernel):
-		writeAPIError(w, http.StatusConflict, httpx.CodeKernelError, "内核状态未知，请重试解除")
+		writeAPIError(w, http.StatusConflict, httpx.CodeKernelError, "kernel state unknown, please retry lifting")
 	case errors.Is(err, errCtlGuardLost):
-		writeAPIError(w, http.StatusConflict, httpx.CodeGuardLost, "限制已全部解除，管理入口保护未能保留")
+		writeAPIError(w, http.StatusConflict, httpx.CodeGuardLost, "all restrictions were lifted, but management-entrance protection could not be kept")
 	default:
 		log.Printf("control: operation failed: %v", err)
-		writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "设备管控操作未完成")
+		writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "the device control operation did not complete")
 	}
 }
 
 func writeControlDeviceBookErr(w http.ResponseWriter, opName string, err error) {
 	switch err.Error() {
-	case "无效参数":
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效参数")
-	case "标签数量已达上限":
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeLimitReached, "标签数量已达上限")
+	case "invalid parameters":
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid parameters")
+	case "the tag count reached the limit":
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeLimitReached, "the tag count reached the limit")
 	default:
 		log.Printf("control: %s failed: %v", opName, err)
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存设备状态失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to save the device state")
 	}
 }
 
 func upnpRevokeUserMsg(err error) (string, bool) {
 	switch err.Error() {
-	case "无效参数",
-		"租约文件位置异常",
-		"租约不可读",
-		"映射已不存在",
-		"租约刚被更新，未改动，请重试",
-		"租约写入失败，未改动",
-		"服务重启失败，无法安全还原租约，请检查 miniupnpd",
-		"服务重启失败，租约还原未确认，请检查 miniupnpd",
-		"服务重启失败，租约文件已还原，请核对服务和映射状态",
-		"服务已重启，但无法复核映射是否消失",
-		"服务已重启，但映射仍然存在":
+	case "invalid parameters",
+		"abnormal lease file location",
+		"lease unreadable",
+		"the mapping no longer exists",
+		"the lease was just updated, nothing changed, please retry",
+		"lease write failed, nothing changed",
+		"the service restart failed, the lease cannot be safely restored, please check miniupnpd",
+		"the service restart failed, lease restoration unconfirmed, please check miniupnpd",
+		"the service restart failed, the lease file was restored, please verify the service and mapping state",
+		"the service was restarted, but whether the mapping disappeared could not be re-verified",
+		"the service was restarted, but the mapping still exists":
 		return err.Error(), true
 	default:
 		return "", false
@@ -164,6 +166,10 @@ func (h controlRoutes) controlPost(fn func(w http.ResponseWriter, r *http.Reques
 			ctlFail(w, errCtlUnavailable)
 			return
 		}
+		if s := activeSite(); s != nil && s.ControlsDisabled() {
+			ctlFail(w, errCtlUnsupported)
+			return
+		}
 		var q ctlRequest
 		if err := decodeJSONBody(w, r, &q, 4096); err != nil {
 			writeDecodeJSONError(w, err, "bad json")
@@ -179,7 +185,7 @@ func (h controlRoutes) controlPost(fn func(w http.ResponseWriter, r *http.Reques
 func (h controlRoutes) redeemControlTicket(w http.ResponseWriter, q ctlRequest, op ctlOperator) bool {
 	params, ok := q.params()
 	if !ok {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效参数")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid parameters")
 		return false
 	}
 	if err := h.deps.Control().Redeem(q.Ticket, q.Action, params, op.IP); err != nil {
@@ -197,7 +203,7 @@ func (h controlRoutes) auditControlAction(level, summary string, q ctlRequest, o
 	}
 	if err != nil {
 		level, f["status"], f["reason"] = "warn", "failed", err.Error()
-		summary += "未执行"
+		summary += "not executed"
 	}
 	h.deps.RecordAudit("operation", level, summary, f)
 }
@@ -228,7 +234,7 @@ func (h controlRoutes) handleControlPrepare(w http.ResponseWriter, _ *http.Reque
 	ctl := h.deps.Control()
 	params, ok := q.params()
 	if !ok {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效参数")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid parameters")
 		return
 	}
 	if q.Action != "clear" && op.Unverified {
@@ -248,7 +254,7 @@ func (h controlRoutes) handleControlPrepare(w http.ResponseWriter, _ *http.Reque
 	ticket, err := ctl.Issue(q.Action, params, op.IP)
 	if err != nil {
 		log.Printf("control: issue ticket failed: %v", err)
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "无法签发确认")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "cannot issue the confirmation")
 		return
 	}
 	writeJSON(w, map[string]any{"ticket": ticket, "expiresIn": int(ctlTicketTTL / time.Second)})
@@ -260,21 +266,21 @@ func (h controlRoutes) handleControlDevice(w http.ResponseWriter, r *http.Reques
 	defer cancel()
 	if q.Action == "release" {
 		err := ctl.Release(ctx, op, q.MAC)
-		h.auditControlAction("notice", "解除设备限制", q, op, err)
+		h.auditControlAction("notice", "lift device restriction", q, op, err)
 		h.writeControlResult(w, op, err)
 		return
 	}
 	if q.Action != ctlModePause && q.Action != ctlModeLAN {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效操作")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid operation")
 		return
 	}
 	if !h.redeemControlTicket(w, q, op) {
 		return
 	}
 	err := ctl.Restrict(ctx, op, q.MAC, q.Action, ctlDurations[q.Duration])
-	summary := "暂停设备上网"
+	summary := "pause device internet"
 	if q.Action == ctlModeLAN {
-		summary = "设备仅留内网"
+		summary = "device LAN only"
 	}
 	h.auditControlAction("warn", summary, q, op, err)
 	h.writeControlResult(w, op, err)
@@ -288,7 +294,7 @@ func (h controlRoutes) handleControlEmergency(w http.ResponseWriter, r *http.Req
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
 	defer cancel()
 	err := h.deps.Control().Emergency(ctx, op, q.MAC)
-	h.auditControlAction("warn", "临时解除设备限制 1 小时", q, op, err)
+	h.auditControlAction("warn", "temporarily lift the device restriction for 1 hour", q, op, err)
 	h.writeControlResult(w, op, err)
 }
 
@@ -300,7 +306,7 @@ func (h controlRoutes) handleControlClear(w http.ResponseWriter, r *http.Request
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
 	defer cancel()
 	_, err := h.deps.Control().Clear(ctx)
-	h.auditControlAction("warn", "清空全部设备限制", q, op, err)
+	h.auditControlAction("warn", "clear all device restrictions", q, op, err)
 	h.writeControlResult(w, op, err)
 }
 
@@ -308,7 +314,7 @@ func (h controlRoutes) handleControlWOL(w http.ResponseWriter, r *http.Request, 
 	ctl := h.deps.Control()
 	mac := upperMAC(q.MAC)
 	if mac == "" {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效参数")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid parameters")
 		return
 	}
 	if ctl.run == nil || ctl.run.wake == nil {
@@ -319,7 +325,7 @@ func (h controlRoutes) handleControlWOL(w http.ResponseWriter, r *http.Request, 
 	defer cancel()
 	if err := ctl.run.wake(ctx, mac); err != nil {
 		log.Printf("control: wake %s failed: %v", mac, err)
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "唤醒包发送失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "wake packet send failed")
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true})
@@ -351,14 +357,14 @@ func (h controlRoutes) handleControlDiagnose(w http.ResponseWriter, r *http.Requ
 	mac, ip, domain := upperMAC(q.Get("mac")), strings.TrimSpace(q.Get("ip")), strings.ToLower(strings.TrimSpace(q.Get("domain")))
 	if (q.Get("mac") != "" && mac == "") || (ip != "" && net.ParseIP(ip) == nil) ||
 		(domain != "" && (len(domain) > 253 || !diagDomainRe.MatchString(domain))) || (mac == "" && ip == "" && domain == "") {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "请输入设备或域名")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "please enter a device or domain")
 		return
 	}
 	select {
 	case diagSlot <- struct{}{}:
 		defer func() { <-diagSlot }()
 	default:
-		writeAPIError(w, http.StatusTooManyRequests, httpx.CodeBusy, "诊断进行中")
+		writeAPIError(w, http.StatusTooManyRequests, httpx.CodeBusy, "diagnosis in progress")
 		return
 	}
 	writeJSON(w, h.deps.DiagnoseConnectivity(r.Context(), mac, ip, domain))
@@ -375,7 +381,7 @@ func (h controlRoutes) handleControlUPnP(w http.ResponseWriter, r *http.Request)
 	}
 	st := h.deps.UPnPStatus(r.Context())
 	if !st.Known {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "UPnP 租约读取不完整")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "incomplete UPnP lease read")
 		return
 	}
 	writeJSON(w, st)
@@ -400,7 +406,7 @@ func (h controlRoutes) handleControlUPnPRevoke(w http.ResponseWriter, r *http.Re
 			return
 		}
 		log.Printf("control: upnp revoke %s:%d failed: %v", q.Proto, q.ExtPort, err)
-		writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "撤销 UPnP 映射失败")
+		writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "failed to revoke the UPnP mapping")
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "upnp": h.deps.UPnPStatus(r.Context())})

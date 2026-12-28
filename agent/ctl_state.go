@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"net"
 	"net/http"
@@ -18,7 +19,9 @@ const ctlModePause, ctlModeLAN, ctlTicketTTL, ctlUnsavedLift, ctlDevicesMaxSize,
 var (
 	errCtlUnavailable, errCtlDisarmed, errCtlImmune, errCtlOperator, errCtlFull, errCtlTicket = policy.ErrUnavailable, policy.ErrDisarmed, policy.ErrImmune, policy.ErrOperator, policy.ErrFull, policy.ErrTicket
 	errCtlBusy, errCtlKernel, errCtlGuardLost, rescueHost, upperMAC                           = policy.ErrBusy, policy.ErrKernel, policy.ErrGuardLost, "127.0.0.1:4443", policy.UpperMAC
-	runDeviceCommand, rescueCfg                                                               = policy.RunDeviceCommand, policy.RescueConfig{Host: func() string { return rescueHost }, Site: activeSite, GuardianAlive: guardian.Alive, GuardianRestore: guardian.Restore}
+	// errCtlUnsupported marks network-changing controls that stay disabled in split deployments.
+	errCtlUnsupported           = errors.New("split-gateway: device controls disabled on the app host")
+	runDeviceCommand, rescueCfg = policy.RunDeviceCommand, policy.RescueConfig{Host: func() string { return rescueHost }, Site: activeSite, GuardianAlive: guardian.Alive, GuardianRestore: guardian.Restore}
 )
 
 type (

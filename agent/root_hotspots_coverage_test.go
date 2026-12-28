@@ -852,7 +852,7 @@ func TestHotspot_Nikki_ActionsProvidersAndRules(t *testing.T) {
 	}
 	providerMode.Store(0)
 	tokSub1 := issueOpsConfirm(t, a, "nikki-op", "update_subscription", client)
-	if rec := doOpsJSONReq(mux, http.MethodPost, "/api/v1/nikki/action", `{"action":"update_subscription"}`, client, tokSub1); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "热更新 1") {
+	if rec := doOpsJSONReq(mux, http.MethodPost, "/api/v1/nikki/action", `{"action":"update_subscription"}`, client, tokSub1); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "hot-updated 1") {
 		t.Fatalf("nikki file profile refresh: want 200 updated=1, got %d (%s)", rec.Code, rec.Body.String())
 	}
 	// Malformed JSON from Mihomo /providers/proxies -> 502
@@ -975,71 +975,70 @@ func TestHotspot_CollectWireless_ParsersRadiosAndFetchGuards(t *testing.T) {
 		}
 	}
 
-	// parseTrafficdPayload: invalid JSON, malformed entry, valid entries
-	if _, ok := parseTrafficdPayload(site, "{broken"); ok {
-		t.Fatal("expected parseTrafficdPayload to reject broken JSON")
+	// parseStationDumpBlocks: headers with rx/tx bytes, connected time, signal, bitrate.
+	stationDump := strings.Join([]string{
+		"Station 02:00:00:11:22:33 (on wl0)",
+		"\ttx bitrate: 1201.0 MBit/s",
+		"\trx bytes:  1073741824",
+		"\ttx bytes:  536870912",
+		"\tconnected time: 3600 seconds",
+		"\tsignal: -51 dBm",
+		"Station 02:00:00:77:88:99 (on wl0)",
+		"\ttx bitrate: 866.0 MBit/s",
+		"\trx bytes:  0",
+		"\ttx bytes:  0",
+		"\tsignal: -68 dBm",
+		"garbage line",
+	}, "\n")
+	sts := parseStationDumpBlocks(stationDump)
+	if len(sts) != 2 {
+		t.Fatalf("parseStationDumpBlocks: got %d stations: %+v", len(sts), sts)
 	}
-	trafficJSON := `{
-		"02:00:00:11:22:33": {
-			"hostname": "Phone-A",
-			"ifname": "wl0",
-			"assoc": 1,
-			"online_timer": 3600,
-			"ip_list": [
-				{"ip": "192.0.2.50", "rx_bytes": 1073741824, "tx_bytes": 536870912, "rx_rate": 125000, "tx_rate": 62500}
-			]
-		},
-		"02:00:00:44:55:66": {
-			"hostname": "Wired-Upgraded",
-			"ifname": "eth1",
-			"assoc": 0,
-			"online_timer": 60,
-			"ip_list": []
-		},
-		"02:00:00:99:99:99": "bad-entry"
-	}`
-	parsed, ok := parseTrafficdPayload(site, trafficJSON)
-	if !ok || len(parsed) != 2 {
-		t.Fatalf("parseTrafficdPayload: ok=%v len=%d", ok, len(parsed))
+	if sts[0].mac != "02:00:00:11:22:33" || sts[0].rxB != 1073741824 || sts[0].txB != 536870912 ||
+		sts[0].connectedSec != 3600 || sts[0].signalDbm != -51 || sts[0].linkMbps != 1201 {
+		t.Fatalf("unexpected station parse: %+v", sts[0])
 	}
-	if p := parsed["02:00:00:11:22:33"]; !p.Online || p.Band != "5g" || p.TotalRxGB != 1 || p.RxMbps != 1 {
-		t.Fatalf("unexpected parsed entry: %+v", p)
+	if sts[1].mac != "02:00:00:77:88:99" || sts[1].connectedSec != 0 || sts[1].signalDbm != -68 {
+		t.Fatalf("unexpected second station: %+v", sts[1])
 	}
 
-	// mergeIWAssocList: empty noop, wl0 existing, wl1 upgraded from wired, idle new station, wl5 mesh backhaul (matched + unmatched + default SSID fallback)
-	mergeIWAssocList(site, parsed, "")
-	assocText := strings.Join([]string{
-		"===IF:wl0===",
-		"invalid header line",
-		"02:00:00:11:22:33  192.0.2.50  0x1  -51 dBm  -95 dBm  44  1201M  80  0  0  0  866M",
-		"02:00:00:77:88:99  192.0.2.77  0x1  -68 dBm  -94 dBm  26  433M  40  0  0  0  866M",
-		"===IF:wl1===",
-		"02:00:00:44:55:66  192.0.2.66  0x1  -62 dBm  -92 dBm  30  144M  20  0  0  0  72M",
-		"===IF:wl5===",
-		"02:00:00:00:01:55  192.0.2.11  0x1  -48 dBm  -95 dBm  47  2402M  160  0  0  0  2402M",
-		"02:00:de:ad:00:01  192.0.2.99  0x1  -70 dBm  -95 dBm  25  866M  80  0  0  0  866M",
-	}, "\n")
-	mergeIWAssocList(site, parsed, assocText)
-	if p := parsed["02:00:00:11:22:33"]; p.SignalDbm != -51 || p.SNR != 44 || p.LinkSpeedMbps != 1201 {
-		t.Fatalf("merged existing wl0: %+v", p)
+	// parseStationSections: per-interface sections only.
+	sections := parseStationSections("===STA:wl0===\n" + stationDump +
+		"\n===STA:wl1===\nStation 02:00:00:44:55:66 (on wl1)\n\tsignal: -62 dBm\n")
+	if len(sections["wl0"]) != 2 || len(sections["wl1"]) != 1 {
+		t.Fatalf("parseStationSections: %+v", sections)
 	}
-	if p := parsed["02:00:00:44:55:66"]; p.Band != "2.4g" || p.Ifname != "wl1" || !p.Online {
-		t.Fatalf("upgraded wired client: %+v", p)
+
+	// mergeStationMap: classification, totals, then rates from counter deltas.
+	resMerge := make(map[string]apClientInfo)
+	base := time.Now()
+	mergeStationMap(site, resMerge, sections, base)
+	if p := resMerge["02:00:00:11:22:33"]; !p.Online || p.Band != "5g" || p.Ifname != "wl0" ||
+		p.UplinkNode != "ap-main" || p.SSID != "LabNet-5G" || p.SignalDbm != -51 ||
+		p.LinkSpeedMbps != 1201 || p.UptimeSec != 3600 || p.TotalRxGB != 1 || p.TotalTxGB != 0.5 {
+		t.Fatalf("merged station: %+v", p)
 	}
-	if p := parsed["02:00:00:77:88:99"]; !p.Online || p.LinkSpeedMbps != 866 || p.Band != "5g" {
-		t.Fatalf("idle wl0 station: %+v", p)
+	if p := resMerge["02:00:00:44:55:66"]; p.Band != "2.4g" || p.Ifname != "wl1" || p.SSID != "LabNet-2.4G" {
+		t.Fatalf("merged 2.4g station: %+v", p)
 	}
-	if p := parsed["02:00:00:00:01:01"]; !p.Online || p.SSID != "Lab-Mesh-Backhaul" || p.LinkSpeedMbps != 2402 {
-		t.Fatalf("mesh backhaul AP: %+v", p)
+	if resMerge["02:00:00:11:22:33"].RxMbps != 0 || resMerge["02:00:00:11:22:33"].TxMbps != 0 {
+		t.Fatal("first sample must not invent rates")
 	}
-	// Mesh backhaul default SSID branch (when UplinkSSID is empty)
-	siteNoMeshSSID := makeSyntheticWirelessSite(keyPath)
-	siteNoMeshSSID.APNodes[1].UplinkSSID = ""
-	siteNoMeshSSID.Normalize()
-	resMeshDef := make(map[string]apClientInfo)
-	mergeIWAssocList(siteNoMeshSSID, resMeshDef, "===IF:wl5===\n02:00:00:00:01:55  192.0.2.11  0x1  -50 dBm  -95 dBm  45  1201M  80  0  0  0  1201M\n")
-	if resMeshDef["02:00:00:00:01:01"].SSID != "5G Mesh 回程" {
-		t.Fatalf("expected default mesh SSID, got %+v", resMeshDef["02:00:00:00:01:01"])
+	sts2 := parseStationDumpBlocks(strings.Join([]string{
+		"Station 02:00:00:11:22:33 (on wl0)",
+		"\trx bytes:  1198741824",
+		"\ttx bytes:  599370912",
+		"\tsignal: -51 dBm",
+	}, "\n"))
+	mergeStationMap(site, resMerge, map[string][]remoteStation{"wl0": sts2}, base.Add(10*time.Second))
+	if p := resMerge["02:00:00:11:22:33"]; p.RxMbps != 100 || p.TxMbps != 50 {
+		t.Fatalf("station rates: rx=%v tx=%v", p.RxMbps, p.TxMbps)
+	}
+	// Counter reset (rx decreased) must not produce negative rates.
+	sts3 := parseStationDumpBlocks("Station 02:00:00:11:22:33 (on wl0)\n\trx bytes:  1\n\ttx bytes:  1\n")
+	mergeStationMap(site, resMerge, map[string][]remoteStation{"wl0": sts3}, base.Add(20*time.Second))
+	if p := resMerge["02:00:00:11:22:33"]; p.RxMbps != 0 || p.TxMbps != 0 {
+		t.Fatalf("counter reset invented rates: rx=%v tx=%v", p.RxMbps, p.TxMbps)
 	}
 
 	// wifiChannelToFreqMHz
@@ -1051,13 +1050,13 @@ func TestHotspot_CollectWireless_ParsersRadiosAndFetchGuards(t *testing.T) {
 		}
 	}
 
-	// parseXiaomiRadioSections + applyRadioInfoLine + finalizeRadioTelemetry
+	// parseRadioInfoSections + applyRadioInfoLine + finalizeRadioTelemetry
 	radioRaw := strings.Join([]string{
 		"===IF:wl0===",
 		`wl0       ESSID: "LabNet-5G"`,
 		`          Mode: Master  Channel: 36 (5.180 GHz)`,
-		`          Tx-Power: 23 dBm  Link Quality: 70/70`,
-		`          Signal: -52 dBm  Noise: -95 dBm`,
+		`          Tx-Power: 23 dBm`,
+		`          Noise: -95 dBm`,
 		`          Bit Rate: 2402.0 MBit/s`,
 		`width: 160 MHz`,
 		"===STAS:wl0===",
@@ -1074,15 +1073,30 @@ func TestHotspot_CollectWireless_ParsersRadiosAndFetchGuards(t *testing.T) {
 		"===IF:wl17===",
 		"===STAS:wl17===",
 		"0",
-		"===SCAN:24===",
+	}, "\n")
+	byIfParsed, stasParsed := parseRadioInfoSections(radioRaw, []string{"wl0", "wl1", "wl17"})
+	order := []string{"wl0", "wl1", "wl17"}
+	byIf := byIfParsed
+	for ifn, r := range byIf {
+		if n, ok := stasParsed[ifn]; ok {
+			r.ClientsCount = n
+		}
+	}
+	scan24 := []radioScanEntry{}
+	scan5 := []radioScanEntry{}
+	for _, line := range []string{
 		"02:00:00:00:00:02(on wl1) 2437 -40.00",
 		"02:00:de:ad:00:01 2437 -68.00",
 		"02:00:de:ad:00:02 2437 0.00",
 		"02:00:de:ad:00:03 2412 -60.00",
-		"===SCAN:5===",
-		"02:00:de:ad:00:04 5180 -82.00",
-	}, "\n")
-	order, byIf, scan24, scan5 := parseXiaomiRadioSections(radioRaw)
+	} {
+		if e, ok := parseScanLine(line); ok {
+			scan24 = append(scan24, e)
+		}
+	}
+	if e, ok := parseScanLine("02:00:de:ad:00:04 5180 -82.00"); ok {
+		scan5 = append(scan5, e)
+	}
 	radios := finalizeRadioTelemetry(order, byIf, scan24, scan5)
 	if len(radios) != 2 {
 		t.Fatalf("expected 2 populated radios (wl17 skipped), got %d: %+v", len(radios), radios)
@@ -1092,6 +1106,12 @@ func TestHotspot_CollectWireless_ParsersRadiosAndFetchGuards(t *testing.T) {
 	}
 	if radios[1].Iface != "wl1" || radios[1].CoChannelExternal != 2 || radios[1].StrongNeighbors != 1 || radios[1].StrongestDbm != -68 {
 		t.Fatalf("unexpected wl1 radio: %+v", radios[1])
+	}
+	// 6 GHz channel classification (frequency overlaps 5 GHz numbers).
+	r6 := &RadioTelemetry{Iface: "wl0.0-ap0"}
+	applyRadioInfoLine(r6, "Mode: Master  Channel: 37 (6.135 GHz)")
+	if r6.Band != "6 GHz" {
+		t.Fatalf("6 GHz band classification = %q", r6.Band)
 	}
 	// finalizeRadioTelemetry with zero external neighbors sets StrongestDbm = 0
 	noExt := finalizeRadioTelemetry(order, byIf, nil, nil)
@@ -1111,14 +1131,14 @@ func TestHotspot_CollectWireless_ParsersRadiosAndFetchGuards(t *testing.T) {
 
 	canceledCtx, cancelNow := context.WithCancel(context.Background())
 	cancelNow()
-	if _, ok := fetchXiaomiAPTrafficd(canceledCtx); ok {
-		t.Fatal("expected canceled fetchXiaomiAPTrafficd to fail immediately")
+	if _, ok := fetchAPClients(canceledCtx); ok {
+		t.Fatal("expected canceled fetchAPClients to fail immediately")
 	}
 	if _, ok := fetchXiaomiAPSingleIfaceSample(canceledCtx, "wl0", "02:00:00:11:22:33"); ok {
 		t.Fatal("expected canceled fetchXiaomiAPSingleIfaceSample to fail immediately")
 	}
-	if _, ok := fetchXiaomiAPRadios(canceledCtx); ok {
-		t.Fatal("expected canceled fetchXiaomiAPRadios to fail immediately")
+	if _, ok := fetchAPRadios(canceledCtx); ok {
+		t.Fatal("expected canceled fetchAPRadios to fail immediately")
 	}
 }
 
@@ -1355,7 +1375,7 @@ func TestHotspot_StreamsAndSpeedRoutes(t *testing.T) {
 		return gw.ProxyRunResult{}, gw.ErrProxySpeedBusy
 	}
 	recSSEBusy := doOpsJSONReq(mux, http.MethodGet, "/api/v1/proxy-speedtest/stream?node=Group-X", "", "192.0.2.5", "")
-	if recSSEBusy.Code != http.StatusOK || !strings.Contains(recSSEBusy.Body.String(), "正在进行中") {
+	if recSSEBusy.Code != http.StatusOK || !strings.Contains(recSSEBusy.Body.String(), "already running") {
 		t.Fatalf("proxy-speedtest stream busy: %d %s", recSSEBusy.Code, recSSEBusy.Body.String())
 	}
 	if got := speedGroupNow.Load().(string); got != "Node-A" {
@@ -2692,16 +2712,16 @@ func TestHotspot_ObserveControlFloorplanRatesAndBudget(t *testing.T) {
 	if m := observeCakeStatus(a).(map[string]any); m["mode"] != "both" {
 		t.Fatalf("expected both cake status: %v", m)
 	}
-	if _, ok := dnsRewriteChangeUserMsg(errors.New("域名无效")); !ok {
-		t.Fatal("expected user msg for 域名无效")
+	if _, ok := dnsRewriteChangeUserMsg(errors.New("invalid domain")); !ok {
+		t.Fatal("expected user msg for invalid domain")
 	}
-	if _, ok := dnsRewriteChangeUserMsg(errors.New("最多 64 条")); !ok {
+	if _, ok := dnsRewriteChangeUserMsg(errors.New("At most 64 entries")); !ok {
 		t.Fatal("expected user msg for max limit")
 	}
 	if _, ok := dnsRewriteChangeUserMsg(errors.New("internal")); ok {
 		t.Fatal("unexpected user msg for internal error")
 	}
-	if _, ok := mixinRewriteUserMsg(errors.New("mixin 标记不完整")); !ok {
+	if _, ok := mixinRewriteUserMsg(errors.New("incomplete mixin marker")); !ok {
 		t.Fatal("expected user msg for mixin marker")
 	}
 	if _, ok := mixinRewriteUserMsg(errors.New("other")); ok {
@@ -2760,14 +2780,14 @@ func TestHotspot_ObserveControlFloorplanRatesAndBudget(t *testing.T) {
 			t.Fatalf("ctlFail(%v): expected 4xx/5xx, got %d", errVal, rec.Code)
 		}
 	}
-	for _, msg := range []string{"无效参数", "标签数量已达上限", "boom"} {
+	for _, msg := range []string{"invalid parameters", "the tag count reached the limit", "boom"} {
 		rec := httptest.NewRecorder()
 		writeControlDeviceBookErr(rec, "op", errors.New(msg))
 		if rec.Code < 400 {
 			t.Fatalf("writeControlDeviceBookErr(%q): %d", msg, rec.Code)
 		}
 	}
-	if _, ok := upnpRevokeUserMsg(errors.New("映射已不存在")); !ok {
+	if _, ok := upnpRevokeUserMsg(errors.New("the mapping no longer exists")); !ok {
 		t.Fatal("expected upnpRevokeUserMsg hit")
 	}
 	if _, ok := upnpRevokeUserMsg(errors.New("other")); ok {

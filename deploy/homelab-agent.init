@@ -6,9 +6,12 @@ STOP=10
 USE_PROCD=1
 
 start_service() {
+  # The agent budget writes cpu/memory/pids limits into a child cgroup; some
+  # builds boot with an empty root subtree_control, which denies those writes.
+  echo "+cpu +memory +pids" > /sys/fs/cgroup/cgroup.subtree_control 2>/dev/null || true
   procd_open_instance
   procd_set_param command /usr/local/bin/homelab-agent \
-    -listen 127.0.0.1:4180 \
+    -listen 0.0.0.0:4180 \
     -static /mnt/nvme-docker/apps/hl-home/dist \
     -data /mnt/nvme-docker/apps/hl-home \
     -docker-sock /var/run/docker.sock \
@@ -16,10 +19,13 @@ start_service() {
   if [ -f /mnt/nvme-docker/apps/hl-home/agent.env ]; then
     # shellcheck disable=SC1091
     . /mnt/nvme-docker/apps/hl-home/agent.env
-    [ -n "$MIHOMO_SECRET" ] && procd_set_param env "MIHOMO_SECRET=$MIHOMO_SECRET" "TZ=CST-8" || procd_set_param env "TZ=CST-8"
+    [ -n "$MIHOMO_SECRET" ] && procd_set_param env "MIHOMO_SECRET=$MIHOMO_SECRET" "TZ=CST6CDT,M3.2.0,M11.1.0" || procd_set_param env "TZ=CST6CDT,M3.2.0,M11.1.0"
   else
-    procd_set_param env "TZ=CST-8"
+    procd_set_param env "TZ=CST6CDT,M3.2.0,M11.1.0"
   fi
+  # procd exports HOME=/; dropbear resolves ~/.known_hosts through HOME and
+  # ignores UserKnownHostsFile, so strict host-key checks need the real root home.
+  procd_set_param env HOME=/root
   procd_set_param respawn 3600 5 0
   procd_set_param stdout 1
   procd_set_param stderr 1

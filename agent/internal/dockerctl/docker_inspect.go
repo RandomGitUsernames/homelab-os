@@ -40,10 +40,10 @@ func ActionGuard(r *http.Request, name, action string, confirmed func(r *http.Re
 	}
 	switch Protection(name) {
 	case "locked":
-		return http.StatusForbidden, "管理入口受保护"
+		return http.StatusForbidden, "the management entrance is protected"
 	case "guarded":
 		if confirmed == nil || !confirmed(r, "docker."+action, name) {
-			return http.StatusPreconditionRequired, "受保护的容器，需要再次确认"
+			return http.StatusPreconditionRequired, "protected container, re-confirmation required"
 		}
 	}
 	return 0, ""
@@ -57,13 +57,13 @@ func AuditAction(r *http.Request, name, action string, status int, noteAction fu
 	if recordAudit == nil {
 		return
 	}
-	verb := map[string]string{"start": "启动", "stop": "停止", "restart": "重启"}[action]
-	level, summary := "notice", verb+"容器 "+name
+	verb := map[string]string{"start": "Start", "stop": "Stop", "restart": "Restart"}[action]
+	level, summary := "notice", verb+"Container "+name
 	if Protection(name) != "" && action != "start" {
 		level = "warn"
 	}
 	if status >= 400 {
-		summary += " 失败"
+		summary += " failed"
 	}
 	recordAudit("operation", level, summary, map[string]string{
 		"container": name, "action": action, "status": http.StatusText(status), "client": httpx.ClientIP(r),
@@ -104,7 +104,7 @@ func HandleInspect(w http.ResponseWriter, r *http.Request, client *http.Client) 
 	defer cancel()
 	who, ok := Identify(ctx, client, r.URL.Query().Get("id"))
 	if !ok {
-		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "无法确认容器")
+		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "cannot confirm the container")
 		return
 	}
 	var item struct {
@@ -120,7 +120,7 @@ func HandleInspect(w http.ResponseWriter, r *http.Request, client *http.Client) 
 		}
 	}
 	if err := json.Unmarshal(who.Raw, &item); err != nil {
-		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "容器元数据解析失败")
+		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "failed to parse container metadata")
 		return
 	}
 	out := map[string]any{

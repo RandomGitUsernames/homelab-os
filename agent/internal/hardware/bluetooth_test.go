@@ -18,9 +18,9 @@ import (
 )
 
 const fakeHADevices = `{"data":{"devices":[
- {"identifiers":[["xiaomi_home","cn_900000902"]],"name":"插座","name_by_user":"床头插座","area_id":"room1","model":"plug.test"},
- {"identifiers":[["xiaomi_home","cn_blt_fixture01"]],"name":"温度计","area_id":"room1"},
- {"identifiers":[["xiaomi_home","cn_900000901"]],"name":"网关"}
+ {"identifiers":[["xiaomi_home","cn_900000902"]],"name":"outlet","name_by_user":"bedside outlet","area_id":"room1","model":"plug.test"},
+ {"identifiers":[["xiaomi_home","cn_blt_fixture01"]],"name":"thermometer","area_id":"room1"},
+ {"identifiers":[["xiaomi_home","cn_900000901"]],"name":"gateway"}
 ]}}`
 
 func btFixture(t *testing.T) []byte {
@@ -37,7 +37,7 @@ func fakeHA(t *testing.T, devices string) string {
 	dir := t.TempDir()
 	for file, data := range map[string]string{
 		"core.device_registry": devices,
-		"core.area_registry":   `{"data":{"areas":[{"area_id":"room1","name":"示例房间"}]}}`,
+		"core.area_registry":   `{"data":{"areas":[{"area_id":"room1","name":"example room"}]}}`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(data), 0o600); err != nil {
 			t.Fatal(err)
@@ -60,7 +60,7 @@ func TestBluetoothFictionalFrames(t *testing.T) {
 		t.Fatal(ble)
 	}
 	r := ble.Properties[0]
-	if r.SIID != 3 || r.PIID != 1 || string(r.Value) != "14.9" || r.At.Format(time.RFC3339Nano) != "2026-12-16T06:33:40.493+08:00" {
+	if r.SIID != 3 || r.PIID != 1 || string(r.Value) != "14.9" || r.At.Format(time.RFC3339Nano) != "2026-12-16T06:33:40.493-06:00" {
 		t.Fatal(r)
 	}
 	if prop.Heartbeat != nil || prop.RSSI != nil || prop.Type != "" || string(prop.Properties[0].Value) != "false" {
@@ -136,7 +136,7 @@ func TestBluetoothLeasedEndpointAndAlias(t *testing.T) {
 	go func() { done <- get() }()
 	close(release)
 	for i := 0; i < 2; i++ {
-		if s := <-done; !s.Available || s.Devices[1].Name != "温度计" {
+		if s := <-done; !s.Available || s.Devices[1].Name != "thermometer" {
 			t.Fatal(s)
 		}
 	}
@@ -148,7 +148,7 @@ func TestBluetoothLeasedEndpointAndAlias(t *testing.T) {
 	if post(`{"did":"../bad","alias":"x"}`) != 400 || post(`{"did":"blt.fixture01"}`) != 400 {
 		t.Fatal("invalid alias accepted")
 	}
-	if post(`{"did":"blt.fixture01","alias":"虚构温度计"}`) != 200 || get().Devices[1].Alias != "虚构温度计" {
+	if post(`{"did":"blt.fixture01","alias":"虚构thermometer"}`) != 200 || get().Devices[1].Alias != "虚构thermometer" {
 		t.Fatal("alias not visible")
 	}
 	var restored BluetoothStore
@@ -156,10 +156,10 @@ func TestBluetoothLeasedEndpointAndAlias(t *testing.T) {
 	err := restored.loadAliasesLocked(aliasPath)
 	aliases := maps.Clone(restored.aliases)
 	restored.aliasMu.Unlock()
-	if err != nil || len(aliases) != 1 || aliases["blt.fixture01"] != "虚构温度计" {
+	if err != nil || len(aliases) != 1 || aliases["blt.fixture01"] != "虚构thermometer" {
 		t.Fatal("alias not persistent")
 	}
-	if post(`{"did":"blt.fixture01","alias":""}`) != 200 || get().Devices[1].Alias != "" || get().Devices[1].Name != "温度计" || reads.Load() != 1 {
+	if post(`{"did":"blt.fixture01","alias":""}`) != 200 || get().Devices[1].Alias != "" || get().Devices[1].Name != "thermometer" || reads.Load() != 1 {
 		t.Fatal("lease duplicated a read or failed to clear alias")
 	}
 }

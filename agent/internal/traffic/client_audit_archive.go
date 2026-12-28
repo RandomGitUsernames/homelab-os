@@ -468,7 +468,9 @@ func (tc *Collector) computeDirtyRollups(byHour map[int64][]*TrafficMinuteBucket
 			sizes[h] = len(b)
 		}
 		t := time.Unix(h, 0).In(cstZone)
-		start := h - int64(t.Hour())*3600
+		// Local midnight of the hour's own date: subtracting the hour count
+		// misplaces the day key when a DST switch falls inside the date.
+		start := time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, cstZone).Unix()
 		days[start] = append(days[start], h)
 	}
 	return computed, sizes, days
@@ -630,7 +632,7 @@ func (tc *Collector) StorageStats(eventBytes int64) map[string]any {
 	tc.Mu.RLock()
 	archiveErr := tc.ArchiveErr
 	if tc.GapReadErr || len(tc.LostHours) > 0 {
-		archiveErr = "历史归档存在缺口"
+		archiveErr = "the history archive has gaps"
 	}
 	if tc.SegmentErr != "" {
 		archiveErr = tc.SegmentErr

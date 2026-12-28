@@ -62,9 +62,9 @@ func DeviceRoot(out string, installedRouter bool) (bool, error) {
 		if MatchesDeviceRoot(out, line, DeviceQueueID(installedRouter)) {
 			return true, nil
 		}
-		return false, fmt.Errorf("br-lan 已有其他队列，保留原设置")
+		return false, fmt.Errorf("br-lan already has another queue, keeping the original setting")
 	}
-	return false, fmt.Errorf("无法确认 br-lan 队列")
+	return false, fmt.Errorf("cannot confirm the br-lan queue")
 }
 
 // Download reconciles the br-lan downstream HTB tree.
@@ -96,7 +96,7 @@ func (run DeviceCommand) Download(ctx context.Context, down map[string]int, exis
 		if own {
 			out, readErr := run(ctx, "", "tc", "qdisc", "show", "dev", "br-lan")
 			if readErr != nil || strings.Contains(out, "qdisc htb "+handle+" ") {
-				return fmt.Errorf("下行队列清除未确认")
+				return fmt.Errorf("download queue clearing not confirmed")
 			}
 		}
 		return nil
@@ -138,7 +138,7 @@ func (run DeviceCommand) CheckDownload(ctx context.Context, down map[string]int)
 	}
 	for mac := range down {
 		if !strings.Contains(strings.ToLower(filters), "dst_mac "+strings.ToLower(mac)) {
-			return fmt.Errorf("下行规则回读失败")
+			return fmt.Errorf("failed to read back the download rule")
 		}
 	}
 	return nil
@@ -194,7 +194,7 @@ func (run DeviceCommand) Uplink(ctx context.Context, p DevicePlan) error {
 			return err
 		}
 		if strings.Contains(tables, "table inet "+PolicyTable+"\n") {
-			return fmt.Errorf("策略表清除未确认")
+			return fmt.Errorf("policy table clearing unconfirmed")
 		}
 		return nil
 	}
@@ -210,12 +210,12 @@ func (run DeviceCommand) CheckUplink(ctx context.Context, p DevicePlan) error {
 	table = strings.ToUpper(table)
 	for _, mac := range p.Blocked {
 		if !strings.Contains(table, mac) {
-			return fmt.Errorf("排期规则回读失败")
+			return fmt.Errorf("failed to read back the schedule rule")
 		}
 	}
 	for mac := range p.Up {
 		if !strings.Contains(table, "ETHER SADDR "+mac+" LIMIT RATE OVER ") {
-			return fmt.Errorf("上行规则回读失败")
+			return fmt.Errorf("failed to read back the upload rule")
 		}
 	}
 	return nil

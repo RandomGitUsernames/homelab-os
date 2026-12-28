@@ -10,11 +10,11 @@ import (
 func writeDecodeJSONError(w http.ResponseWriter, err error, msg string) {
 	var maxErr *http.MaxBytesError
 	if errors.As(err, &maxErr) {
-		writeAPIError(w, http.StatusRequestEntityTooLarge, httpx.CodePayloadTooLarge, "请求体超出大小限制")
+		writeAPIError(w, http.StatusRequestEntityTooLarge, httpx.CodePayloadTooLarge, "the request body exceeds the size limit")
 		return
 	}
 	if msg == "" {
-		msg = "请求参数格式错误"
+		msg = "invalid request parameter format"
 	}
 	writeAPIError(w, http.StatusBadRequest, httpx.CodeInvalidJSON, msg)
 }
@@ -85,7 +85,7 @@ func (a *Agent) routes() http.Handler {
 				defer func() { <-slots }()
 			default:
 				w.Header().Set("Retry-After", "2")
-				writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeBusy, "读取繁忙，请稍后重试")
+				writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeBusy, "reading is busy, please retry later")
 				return
 			}
 			rc := http.NewResponseController(w)

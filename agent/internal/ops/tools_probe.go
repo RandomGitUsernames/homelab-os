@@ -79,11 +79,11 @@ func HandleTraceroute(w http.ResponseWriter, r *http.Request, slot chan struct{}
 	target := strings.TrimSpace(r.URL.Query().Get("target"))
 	addr, ipErr := netip.ParseAddr(target)
 	if !ok || len(target) > 253 || ipErr != nil && !traceHostRe.MatchString(target) {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "目标需为域名或 IP 地址")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "the target must be a domain name or IP address")
 		return
 	}
 	if !TrySlot(slot) {
-		WriteBusy(w, "已有路由追踪在进行")
+		WriteBusy(w, "a traceroute is already running")
 		return
 	}
 	defer func() { <-slot }()
@@ -207,7 +207,7 @@ func HandleMDNS(w http.ResponseWriter, r *http.Request, slot chan struct{}, run 
 		return
 	}
 	if !TrySlot(slot) {
-		WriteBusy(w, "已有检测在进行")
+		WriteBusy(w, "a detection is already running")
 		return
 	}
 	defer func() { <-slot }()
@@ -218,10 +218,10 @@ func HandleMDNS(w http.ResponseWriter, r *http.Request, slot chan struct{}, run 
 	services := ParseAvahiBrowse(string(out))
 	if err != nil && err != ErrToolTimeout && len(services) == 0 {
 		if err == ErrToolBusy {
-			WriteBusy(w, "已有检测在进行")
+			WriteBusy(w, "a detection is already running")
 			return
 		}
-		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "mDNS 浏览不可用")
+		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "mDNS browsing unavailable")
 		return
 	}
 	var ips []string

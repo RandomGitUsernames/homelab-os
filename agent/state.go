@@ -111,7 +111,7 @@ func (a *Agent) loadAliases() {
 			log.Printf("loadAliases read failed (%s): %v", path, err)
 			a.clients.aliasesCorrupt.Store(true)
 			if a.life.ctx != nil {
-				a.recordAudit("operation", "warn", "读取设备别名文件失败，已锁定写入以防数据丢失", map[string]string{"reason": "read_failed"})
+				a.recordAudit("operation", "warn", "failed to read the device alias file, writes locked to prevent data loss", map[string]string{"reason": "read_failed"})
 			}
 		}
 		return
@@ -128,7 +128,7 @@ func (a *Agent) loadAliases() {
 			log.Printf("aliases.json corrupt (%v), backed up to %s", err, backup)
 		}
 		a.clients.aliasesCorrupt.Store(true)
-		a.recordAudit("operation", "warn", "设备别名文件损坏，已备份并锁定写入", map[string]string{
+		a.recordAudit("operation", "warn", "the device alias file was corrupted, backed up and writes locked", map[string]string{
 			"backup": filepath.Base(backup),
 			"reason": "parse_failed",
 		})
@@ -150,7 +150,7 @@ func (a *Agent) setClientAlias(mac, alias string) error {
 	defer a.clients.aliasMu.Unlock()
 
 	if a.clients.aliasesCorrupt.Load() {
-		return errors.New("aliases.json 已损坏并备份，为防止覆盖历史别名已拒绝写入")
+		return errors.New("aliases.json was corrupted and backed up; write refused to avoid overwriting historical aliases")
 	}
 
 	a.clients.mu.Lock()

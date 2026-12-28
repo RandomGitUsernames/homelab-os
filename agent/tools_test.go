@@ -227,7 +227,7 @@ func TestAuditWrapperAndAutopilotSource(t *testing.T) {
 	(auditRoutes{a}).auditAutopilot(AutopilotDecisionEvent{Kind: "switch", Target: "Proxy", Applied: false})
 	(auditRoutes{a}).auditAutopilot(AutopilotDecisionEvent{Kind: "probe"})
 	ev := drainAudit(a)
-	if len(ev) != 3 || ev[0].Summary != "主路由重启未执行" || ev[0].Level != "warn" || ev[1].Summary != "SQM 队列变更" || ev[2].Category != "autopilot" || ev[2].Fields["to"] != "B" {
+	if len(ev) != 3 || ev[0].Summary != "main router reboot not executed" || ev[0].Level != "warn" || ev[1].Summary != "SQM queue change" || ev[2].Category != "autopilot" || ev[2].Fields["to"] != "B" {
 		t.Fatalf("%+v", ev)
 	}
 	for _, e := range ev {
@@ -527,7 +527,7 @@ func TestContainerStopIsAudited(t *testing.T) {
 	(dockerBridge{a}).auditContainerHealth([]DockerTelemetry{{Name: "caddy-tls", Uptime: "Up 2 hours (unhealthy)"}})
 	(dockerBridge{a}).auditContainerHealth([]DockerTelemetry{{Name: "caddy-tls", Uptime: "Up 2 hours (unhealthy)"}})
 	ev := drainAudit(a)
-	if len(ev) != 3 || ev[0].Summary != "容器 go2rtc 已停止运行" || ev[0].Level != "critical" || ev[1].Level != "info" || ev[2].Summary != "容器 caddy-tls 状态异常" {
+	if len(ev) != 3 || ev[0].Summary != "Container go2rtc stopped" || ev[0].Level != "critical" || ev[1].Level != "info" || ev[2].Summary != "Container caddy-tls abnormal status" {
 		t.Fatalf("%+v", ev)
 	}
 }
@@ -617,9 +617,9 @@ func TestWakeTracerUsesKernelCountersOnly(t *testing.T) {
 	if w.sample(now.Add(10*time.Minute), "standby") != nil {
 		t.Fatal("quiet sample")
 	}
-	w.markOwn("目录空间扫描", time.Hour)
+	w.markOwn("directory space scan", time.Hour)
 	write(181, 12)
-	if ev := w.sample(now.Add(11*time.Minute), "standby"); ev == nil || ev.Internal != "目录空间扫描" {
+	if ev := w.sample(now.Add(11*time.Minute), "standby"); ev == nil || ev.Internal != "directory space scan" {
 		t.Fatalf("second wake after sleep: %+v", ev)
 	}
 	os.Remove(stat)
@@ -767,7 +767,7 @@ func TestSnapshotWhitelistAndRestoreRules(t *testing.T) {
 	snapshotResources = []snapshotResource{
 		{ID: "dhcp", Label: "DHCP", Path: filepath.Join(cfg, "dhcp"), Restore: true},
 		{ID: "network", Label: "网络", Path: filepath.Join(cfg, "network"), Secret: true},
-		{ID: "wireless", Label: "无线", Path: filepath.Join(cfg, "wireless"), Secret: true},
+		{ID: "wireless", Label: "Wireless", Path: filepath.Join(cfg, "wireless"), Secret: true},
 		{ID: "nikki", Label: "Nikki", Path: filepath.Join(cfg, "mixin.yaml"), Restore: true},
 		{ID: "linked", Label: "链接", Path: filepath.Join(cfg, "linked")},
 	}
@@ -1070,7 +1070,7 @@ func TestCaptureIsTemplateOnly(t *testing.T) {
 	}
 	var audited int
 	for _, e := range drainAudit(a) {
-		if strings.HasPrefix(e.Summary, "网关抓包") && e.Level == "warn" {
+		if strings.HasPrefix(e.Summary, "Gateway capture") && e.Level == "warn" {
 			audited++
 		}
 	}

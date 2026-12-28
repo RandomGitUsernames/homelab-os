@@ -139,7 +139,7 @@ func HandleSmart(w http.ResponseWriter, r *http.Request, deps SmartDeps) {
 		return
 	}
 	if !TrySlot(deps.ProbeSlot) {
-		WriteBusy(w, "已有检测在进行")
+		WriteBusy(w, "a detection is already running")
 		return
 	}
 	defer func() { <-deps.ProbeSlot }()
@@ -177,10 +177,10 @@ func HandleSmart(w http.ResponseWriter, r *http.Request, deps SmartDeps) {
 	rep.Attrs = ParseSmartAttrs(string(out))
 	if len(rep.Attrs) == 0 {
 		if errors.Is(err, ErrToolBusy) {
-			WriteBusy(w, "已有检测在进行")
+			WriteBusy(w, "a detection is already running")
 			return
 		}
-		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "未读到 S.M.A.R.T. 属性")
+		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "no S.M.A.R.T. attributes read")
 		return
 	}
 	if disk == "sata" && deps.ObserveSATAHeat != nil {

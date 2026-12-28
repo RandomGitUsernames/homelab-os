@@ -117,12 +117,12 @@ func (h reportsRoutes) register(mux *http.ServeMux) {
 			return
 		}
 		if errors.Is(archiveErr, errHistoryBudget) {
-			writeAPIError(w, http.StatusUnprocessableEntity, httpx.CodeHistoryBudgetExceeded, "历史数据量过大，请缩短查询时段")
+			writeAPIError(w, http.StatusUnprocessableEntity, httpx.CodeHistoryBudgetExceeded, "the history data volume is too large, please shorten the query window")
 			return
 		}
 		if archiveErr != nil {
 			log.Printf("reports: client audit archive error: %v", archiveErr)
-			writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "历史归档不完整")
+			writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "the history archive is incomplete")
 			return
 		}
 		storage := a.sub.traffic.StorageStats(a.sub.audit.StorageBytes())

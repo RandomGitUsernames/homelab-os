@@ -28,10 +28,10 @@ const (
 )
 
 var (
-	ErrManual = errors.New("原配置已写回，服务恢复需人工检查")
-	ErrBusy   = errors.New("已有网络变更待处理")
-	ErrDrift  = errors.New("配置已在其他位置变更，未覆盖")
-	ErrStale  = errors.New("变更已过期或尚未完成校验")
+	ErrManual = errors.New("the original configuration was written back, service recovery needs manual checking")
+	ErrBusy   = errors.New("there is a pending network change")
+	ErrDrift  = errors.New("the configuration was changed elsewhere, not overwritten")
+	ErrStale  = errors.New("the change expired or verification has not completed")
 )
 
 type Service struct {

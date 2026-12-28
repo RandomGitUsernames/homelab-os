@@ -63,15 +63,15 @@ type AppInsightsPayload struct {
 // AppCategories lists all known application categories in display order.
 var AppCategories = []AppCategoryDef{
 	{ID: "ai", Label: "AI / LLM", Color: "#8b5cf6"},
-	{ID: "streaming", Label: "视频与流媒体", Color: "#ef4444"},
-	{ID: "dev", Label: "开发与代码", Color: "#0f172a"},
+	{ID: "streaming", Label: "Video and streaming", Color: "#ef4444"},
+	{ID: "dev", Label: "Development and code", Color: "#0f172a"},
 	{ID: "apple", Label: "Apple / iCloud", Color: "#64748b"},
-	{ID: "social", Label: "社交与通讯", Color: "#10b981"},
-	{ID: "cloud", Label: "云服务与办公", Color: "#3b82f6"},
-	{ID: "smart", Label: "智能家居 / IoT", Color: "#f97316"},
-	{ID: "gaming", Label: "游戏与下载", Color: "#ec4899"},
-	{ID: "homelab", Label: "自建与内网", Color: "#006FFF"},
-	{ID: "other", Label: "其他流量", Color: "#94a3b8"},
+	{ID: "social", Label: "Social and messaging", Color: "#10b981"},
+	{ID: "cloud", Label: "cloud services and office", Color: "#3b82f6"},
+	{ID: "smart", Label: "Smart home / IoT", Color: "#f97316"},
+	{ID: "gaming", Label: "Games and downloads", Color: "#ec4899"},
+	{ID: "homelab", Label: "Self-hosted and LAN", Color: "#006FFF"},
+	{ID: "other", Label: "Other traffic", Color: "#94a3b8"},
 }
 
 // AppCategoryByID maps category ID to its definition.

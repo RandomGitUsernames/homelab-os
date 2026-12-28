@@ -10,9 +10,9 @@ import (
 )
 
 const fakeHADevices = `{"data":{"devices":[
- {"identifiers":[["xiaomi_home","cn_900000902"]],"name":"插座","name_by_user":"床头插座","area_id":"room1","model":"plug.test"},
- {"identifiers":[["xiaomi_home","cn_blt_fixture01"]],"name":"温度计","area_id":"room1"},
- {"identifiers":[["xiaomi_home","cn_900000901"]],"name":"网关"},
+ {"identifiers":[["xiaomi_home","cn_900000902"]],"name":"outlet","name_by_user":"bedside outlet","area_id":"room1","model":"plug.test"},
+ {"identifiers":[["xiaomi_home","cn_blt_fixture01"]],"name":"thermometer","area_id":"room1"},
+ {"identifiers":[["xiaomi_home","cn_900000901"]],"name":"gateway"},
  {"identifiers":[["xiaomi_home","us_900000901"]],"name":"wrong-region"},
  {"identifiers":[["other","cn_blt_fixture01"]],"name":"wrong-provider"},
  {"identifiers":[["xiaomi_home","cn_900000903"]],"disabled_by":"user","name":"disabled"},
@@ -24,7 +24,7 @@ func fakeHA(t *testing.T, devices string) string {
 	dir := t.TempDir()
 	for file, data := range map[string]string{
 		"core.device_registry": devices,
-		"core.area_registry":   `{"data":{"areas":[{"area_id":"room1","name":"示例房间"}]}}`,
+		"core.area_registry":   `{"data":{"areas":[{"area_id":"room1","name":"example room"}]}}`,
 	} {
 		if err := os.WriteFile(filepath.Join(dir, file), []byte(data), 0600); err != nil {
 			t.Fatal(err)
@@ -36,13 +36,13 @@ func fakeHA(t *testing.T, devices string) string {
 func TestBluetoothRegistryExactDeviceAndGateway(t *testing.T) {
 	s := parseBluetooth(btFixture(t))
 	addBluetoothNames(&s, fakeHA(t, fakeHADevices))
-	if d := s.Devices[0]; d.Name != "床头插座" || d.Model != "plug.test" || d.Room != "示例房间" || d.Alias != "" {
+	if d := s.Devices[0]; d.Name != "bedside outlet" || d.Model != "plug.test" || d.Room != "example room" || d.Alias != "" {
 		t.Fatal(d)
 	}
-	if d := s.Devices[1]; d.Name != "温度计" || d.Room != "示例房间" || d.DID != "blt.fixture01" {
+	if d := s.Devices[1]; d.Name != "thermometer" || d.Room != "example room" || d.DID != "blt.fixture01" {
 		t.Fatal(d)
 	}
-	if len(s.Gateways) != 2 || s.Gateways[0].Name != "网关" || s.Gateways[1].Name != "" || len(s.Devices) != 3 {
+	if len(s.Gateways) != 2 || s.Gateways[0].Name != "gateway" || s.Gateways[1].Name != "" || len(s.Devices) != 3 {
 		t.Fatal(s)
 	}
 	payload, err := json.Marshal(s)
@@ -67,7 +67,7 @@ func TestBluetoothRegistryIsOptional(t *testing.T) {
 	}
 	s := parseBluetooth(btFixture(t))
 	addBluetoothNames(&s, dir)
-	if s.Devices[1].Name != "温度计" || s.Devices[1].Room != "" {
+	if s.Devices[1].Name != "thermometer" || s.Devices[1].Room != "" {
 		t.Fatal(s.Devices[1])
 	}
 }

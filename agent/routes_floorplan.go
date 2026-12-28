@@ -158,7 +158,7 @@ func (h floorplanRoutes) resolveFloorplanSurveyTarget(w http.ResponseWriter, r *
 	}
 
 	if target == nil || target.MAC == "" || target.Band == "wired" {
-		writeAPIError(w, http.StatusConflict, httpx.CodeSelectClient, "未能自动匹配当前无线手机（可能经由 Tailscale 或代理访问），请先在上方选择你的测试手机")
+		writeAPIError(w, http.StatusConflict, httpx.CodeSelectClient, "could not automatically match the current wireless phone (possibly accessed via Tailscale or the proxy), please select your test phone above first")
 		return nil, "", "", "", false
 	}
 
@@ -166,14 +166,14 @@ func (h floorplanRoutes) resolveFloorplanSurveyTarget(w http.ResponseWriter, r *
 	site := a.siteConfig()
 	// Never treat configured infrastructure / AP nodes as a user Walk-Test device.
 	if site.IsInfraMAC(mac) {
-		writeAPIError(w, http.StatusConflict, httpx.CodeInvalidDevice, "不能选择路由器节点自身作为点测终端")
+		writeAPIError(w, http.StatusConflict, httpx.CodeInvalidDevice, "the router node itself cannot be selected as the spot-test terminal")
 		return nil, "", "", "", false
 	}
 
 	apInfo, hasAP := apMap[mac]
 	isMeshSat := site.IsMeshUplinkNode(target.UplinkNode) || (hasAP && site.IsMeshUplinkNode(apInfo.UplinkNode))
 	if isMeshSat {
-		writeAPIError(w, http.StatusConflict, httpx.CodeBedroomAP, "当前设备连在副节点 Mesh AP，暂无法读取单机实时信号，请靠近主 AP 或稍后重试")
+		writeAPIError(w, http.StatusConflict, httpx.CodeBedroomAP, "the device is connected to a secondary Mesh AP, per-device live signal is unavailable, please move near the main AP or retry later")
 		return nil, "", "", "", false
 	}
 
@@ -198,7 +198,7 @@ func (h floorplanRoutes) resolveFloorplanSurveyTarget(w http.ResponseWriter, r *
 	case "wl1", "wl17":
 		band = "2.4g"
 	default:
-		writeAPIError(w, http.StatusConflict, httpx.CodeUnsupportedIface, "未检测到该设备在主 AP 的无线关联，请确认已连上家庭 Wi-Fi 后重试")
+		writeAPIError(w, http.StatusConflict, httpx.CodeUnsupportedIface, "no wireless association of this device on the main AP was detected, please confirm it is connected to the home Wi-Fi and retry")
 		return nil, "", "", "", false
 	}
 	return target, mac, ifname, band, true
@@ -267,7 +267,7 @@ func (h floorplanRoutes) handleFloorplanSurveyCapture(w http.ResponseWriter, r *
 	a.wireless.surveyMu.Lock()
 	defer a.wireless.surveyMu.Unlock()
 	if !a.wireless.lastSurveyAt.IsZero() && time.Since(a.wireless.lastSurveyAt) < 1800*time.Millisecond {
-		writeAPIError(w, http.StatusTooManyRequests, httpx.CodeRateLimited, "采样过于频繁，请间隔 2 秒再点测")
+		writeAPIError(w, http.StatusTooManyRequests, httpx.CodeRateLimited, "sampling is too frequent, please wait 2 seconds before the next spot test")
 		return
 	}
 
@@ -283,7 +283,7 @@ func (h floorplanRoutes) handleFloorplanSurveyCapture(w http.ResponseWriter, r *
 
 	a.wireless.lastSurveyAt = time.Now()
 	if len(rssiVals) < 2 {
-		writeAPIError(w, http.StatusConflict, httpx.CodeRoamed, "采样期间设备不在主 AP 关联表内（可能刚漫游到副节点 Mesh AP 或断开），请原地重试")
+		writeAPIError(w, http.StatusConflict, httpx.CodeRoamed, "during sampling the device was not in the main AP association table (it may have just roamed to a secondary Mesh AP or disconnected), please retry in place")
 		return
 	}
 
@@ -335,11 +335,11 @@ func (h floorplanRoutes) handleFloorplanSurveyCapture(w http.ResponseWriter, r *
 	if a.sub.db != nil {
 		if err := a.sub.db.InsertFloorplanSurvey(r.Context(), row); err != nil {
 			log.Printf("floorplan: insert survey failed: %v", err)
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存点测记录失败")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to save the spot-test record")
 			return
 		}
 	}
-	a.recordAudit("operation", "info", "采集平面图信号点测", map[string]string{
+	a.recordAudit("operation", "info", "collect floorplan signal spot tests", map[string]string{
 		"id": row.ID, "band": band, "mac": mac, "client": requestClientIP(r),
 	})
 	writeJSON(w, map[string]any{"ok": true, "survey": row})
@@ -368,10 +368,10 @@ func (h floorplanRoutes) handleFloorplanSurveys(w http.ResponseWriter, r *http.R
 			n, err := a.sub.db.ClearFloorplanSurveys(r.Context())
 			if err != nil {
 				log.Printf("floorplan: clear surveys failed: %v", err)
-				writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "清空点测记录失败")
+				writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to clear spot-test records")
 				return
 			}
-			a.recordAudit("operation", "info", "清空平面图点测记录", map[string]string{
+			a.recordAudit("operation", "info", "clear floorplan spot-test records", map[string]string{
 				"deleted": fmt.Sprintf("%d", n), "client": requestClientIP(r),
 			})
 			writeJSON(w, map[string]any{"ok": true, "deleted": n})
@@ -385,10 +385,10 @@ func (h floorplanRoutes) handleFloorplanSurveys(w http.ResponseWriter, r *http.R
 		n, err := a.sub.db.DeleteFloorplanSurvey(r.Context(), id)
 		if err != nil {
 			log.Printf("floorplan: delete survey %s failed: %v", id, err)
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "删除点测记录失败")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to delete the spot-test record")
 			return
 		}
-		a.recordAudit("operation", "info", "删除平面图点测记录", map[string]string{
+		a.recordAudit("operation", "info", "delete floorplan spot-test records", map[string]string{
 			"id": id, "deleted": fmt.Sprintf("%d", n), "client": requestClientIP(r),
 		})
 		writeJSON(w, map[string]any{"ok": true, "deleted": n})
@@ -417,11 +417,11 @@ func (h floorplanRoutes) handleFloorplanSurveysMarkMoved(w http.ResponseWriter, 
 		n, err = a.sub.db.MarkFloorplanSurveysStale(r.Context())
 		if err != nil {
 			log.Printf("floorplan: mark surveys stale failed: %v", err)
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "标记点测记录过期失败")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to mark the spot-test record expired")
 			return
 		}
 	}
-	a.recordAudit("operation", "info", "标记平面图点测记录过期", map[string]string{
+	a.recordAudit("operation", "info", "mark floorplan spot-test records expired", map[string]string{
 		"marked": fmt.Sprintf("%d", n), "client": requestClientIP(r),
 	})
 	writeJSON(w, map[string]any{"ok": true, "marked": n})

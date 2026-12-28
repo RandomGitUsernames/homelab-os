@@ -121,10 +121,10 @@ func TestAuditLogRecordPruneQueryAndFailure(t *testing.T) {
 
 func TestConfigChangeStageRecoveryAndMiddleware(t *testing.T) {
 	// SafeopsErrorMessage
-	if !strings.Contains(SafeopsErrorMessage(safeops.ErrBusy, "fb"), "待处理") ||
-		!strings.Contains(SafeopsErrorMessage(safeops.ErrDrift, "fb"), "未覆盖") ||
-		!strings.Contains(SafeopsErrorMessage(safeops.ErrStale, "fb"), "过期") ||
-		!strings.Contains(SafeopsErrorMessage(safeops.ErrManual, "fb"), "人工") ||
+	if !strings.Contains(SafeopsErrorMessage(safeops.ErrBusy, "fb"), "pending") ||
+		!strings.Contains(SafeopsErrorMessage(safeops.ErrDrift, "fb"), "not overwritten") ||
+		!strings.Contains(SafeopsErrorMessage(safeops.ErrStale, "fb"), "expired") ||
+		!strings.Contains(SafeopsErrorMessage(safeops.ErrManual, "fb"), "manual checking") ||
 		SafeopsErrorMessage(errors.New("other"), "fb") != "fb" {
 		t.Fatal("SafeopsErrorMessage mismatch")
 	}
@@ -186,7 +186,7 @@ func TestConfigChangeStageRecoveryAndMiddleware(t *testing.T) {
 		VerifyTick:      10 * time.Millisecond,
 		RecoverConfig: func(s *safeops.Store, id, name, why string) (string, string, bool) {
 			_ = s.Recover(id)
-			return "已还原", "notice", true
+			return "restored", "notice", true
 		},
 		SetAuditOutcome:    func(context.Context, string, string) {},
 		WaitMihomoHealthy:  func(time.Duration) bool { return mihomoOK },

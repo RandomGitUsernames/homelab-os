@@ -42,7 +42,7 @@ func scanMixinLines(mixin []byte) (mixinScan, error) {
 		}
 		if line != "" && line[0] != ' ' && line[0] != '\t' && line[0] != '#' {
 			if strings.HasPrefix(line, "hosts:") {
-				return sc, errors.New("mixin 已有手写 hosts，需人工合并")
+				return sc, errors.New("the mixin already has handwritten hosts, manual merge required")
 			}
 			inDNS = strings.HasPrefix(line, "dns:")
 		}
@@ -52,7 +52,7 @@ func scanMixinLines(mixin []byte) (mixinScan, error) {
 		}
 		if m := mixinFilterKey.FindStringSubmatch(line); m != nil {
 			if sc.filterAt >= 0 {
-				return sc, errors.New("mixin 有多个 fake-ip-filter，需人工处理")
+				return sc, errors.New("the mixin has multiple fake-ip-filter entries, manual handling required")
 			}
 			value := strings.TrimSpace(m[2])
 			if i := strings.Index(value, "#"); i == 0 || i > 0 && value[i-1] == ' ' {
@@ -70,7 +70,7 @@ func scanMixinLines(mixin []byte) (mixinScan, error) {
 		sc.out = append(sc.out, line)
 	}
 	if skip != "" {
-		return sc, errors.New("mixin 标记不完整")
+		return sc, errors.New("incomplete mixin marker")
 	}
 	return sc, nil
 }
@@ -108,10 +108,10 @@ func RenderMixin(mixin []byte, entries []DNSRewrite) ([]byte, error) {
 		return []byte(strings.Join(sc.out, "\n") + "\n"), nil
 	}
 	if sc.filterAt < 0 {
-		return nil, errors.New("mixin 缺少 dns.fake-ip-filter，需人工处理")
+		return nil, errors.New("the mixin is missing dns.fake-ip-filter, manual handling required")
 	}
 	if sc.inlineItems {
-		return nil, errors.New("mixin 的 fake-ip-filter 为行内写法，需人工合并")
+		return nil, errors.New("the mixin's fake-ip-filter is inline, manual merge required")
 	}
 	pad := strings.Repeat(" ", itemIndent)
 	block := []string{pad + MixinFilterBegin}

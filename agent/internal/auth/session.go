@@ -381,7 +381,7 @@ func (m *Manager) Middleware(next http.Handler, deps Deps) http.Handler {
 				httpx.WriteJSONStatus(w, http.StatusTooManyRequests, map[string]any{
 					"ok":            false,
 					"code":          httpx.CodeRateLimited,
-					"error":         fmt.Sprintf("令牌验证失败过多，请 %d 秒后再试", dec.RetryAfterSec),
+					"error":         fmt.Sprintf("too many token verification failures, please retry in %d seconds", dec.RetryAfterSec),
 					"retryAfterSec": dec.RetryAfterSec,
 				})
 				return
@@ -394,7 +394,7 @@ func (m *Manager) Middleware(next http.Handler, deps Deps) http.Handler {
 			return
 		}
 		if dec.Method == "token" && !TokenRouteAllowed(r.Method, r.URL.Path, dec.Token) {
-			httpx.WriteAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "令牌无权访问此接口")
+			httpx.WriteAPIError(w, http.StatusForbidden, httpx.CodeForbidden, "the token has no permission for this endpoint")
 			return
 		}
 		next.ServeHTTP(w, r.WithContext(WithDecision(r.Context(), dec)))
@@ -451,9 +451,9 @@ func (m *Manager) HandleLogin(w http.ResponseWriter, r *http.Request, deps Deps)
 		return
 	}
 	if cfg.failClosed {
-		msg := "鉴权配置异常，请检查路由器 auth.json"
+		msg := "abnormal authentication configuration, please check the router auth.json"
 		if cfg.needsSetup {
-			msg = "尚未设置管理密码，请在路由器执行 homelab-agent --init-auth"
+			msg = "no admin password set yet, run homelab-agent --init-auth on the router"
 		}
 		httpx.WriteJSONStatus(w, http.StatusServiceUnavailable, map[string]any{"ok": false, "error": msg})
 		return
@@ -463,7 +463,7 @@ func (m *Manager) HandleLogin(w http.ResponseWriter, r *http.Request, deps Deps)
 		w.Header().Set("Retry-After", strconv.Itoa(retryAfter))
 		httpx.WriteJSONStatus(w, http.StatusTooManyRequests, map[string]any{
 			"ok":            false,
-			"error":         fmt.Sprintf("尝试次数过多，请 %d 秒后再试", retryAfter),
+			"error":         fmt.Sprintf("too many attempts, please retry in %d seconds", retryAfter),
 			"retryAfterSec": retryAfter,
 		})
 		return
@@ -472,7 +472,7 @@ func (m *Manager) HandleLogin(w http.ResponseWriter, r *http.Request, deps Deps)
 		Password string `json:"password"`
 	}
 	if err := httpx.DecodeJSONBody(w, r, &body, 4096); err != nil {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "请求格式错误")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid request format")
 		return
 	}
 	// Bound concurrent PBKDF2 hashing so a flood cannot saturate the cgroup CPU budget.
@@ -481,13 +481,13 @@ func (m *Manager) HandleLogin(w http.ResponseWriter, r *http.Request, deps Deps)
 		defer func() { <-m.loginSem }()
 	default:
 		w.Header().Set("Retry-After", "2")
-		httpx.WriteJSONStatus(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "登录验证繁忙，请稍后再试"})
+		httpx.WriteJSONStatus(w, http.StatusTooManyRequests, map[string]any{"ok": false, "error": "login verification is busy, please retry later"})
 		return
 	}
 	if !m.VerifyPassword(cfg, body.Password) {
 		m.RecordLoginFailure(clientIP, now)
 		time.Sleep(150 * time.Millisecond)
-		httpx.WriteJSONStatus(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "密码错误"})
+		httpx.WriteJSONStatus(w, http.StatusUnauthorized, map[string]any{"ok": false, "error": "incorrect password"})
 		return
 	}
 	m.ClearLoginFailures(clientIP)
@@ -495,7 +495,7 @@ func (m *Manager) HandleLogin(w http.ResponseWriter, r *http.Request, deps Deps)
 	ttl := cfg.EffectiveSessionTTL(isWhitelisted)
 	token, err := m.SignSessionToken(cfg, now, ttl)
 	if err != nil {
-		httpx.WriteJSONStatus(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "签发会话失败"})
+		httpx.WriteJSONStatus(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "session issuance failed"})
 		return
 	}
 	maxAge := int(ttl.Seconds())
@@ -523,10 +523,10 @@ func (m *Manager) HandleLogout(w http.ResponseWriter, r *http.Request, deps Deps
 	}
 	if dec := m.Evaluate(r, deps); dec.Authenticated && dec.AuthEnabled && m != nil {
 		if err := m.BumpSessionVersion(); err != nil {
-			httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeLogoutFailed, "会话注销失败")
+			httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeLogoutFailed, "session logout failed")
 			return
 		}
-		deps.audit("security", "info", "管理会话注销并失效旧令牌", map[string]string{
+		deps.audit("security", "info", "logout the management session and invalidate old tokens", map[string]string{
 			"client": httpx.ClientIP(r),
 		})
 	}
@@ -540,7 +540,7 @@ func (m *Manager) HandlePassword(w http.ResponseWriter, r *http.Request, deps De
 		return
 	}
 	if m == nil {
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "鉴权模块未就绪")
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "the authentication module is not ready")
 		return
 	}
 	now := time.Now()
@@ -551,7 +551,7 @@ func (m *Manager) HandlePassword(w http.ResponseWriter, r *http.Request, deps De
 		httpx.WriteJSONStatus(w, http.StatusTooManyRequests, map[string]any{
 			"ok":            false,
 			"code":          httpx.CodeRateLimited,
-			"error":         fmt.Sprintf("尝试次数过多，请 %d 秒后再试", retryAfter),
+			"error":         fmt.Sprintf("too many attempts, please retry in %d seconds", retryAfter),
 			"retryAfterSec": retryAfter,
 		})
 		return
@@ -561,7 +561,7 @@ func (m *Manager) HandlePassword(w http.ResponseWriter, r *http.Request, deps De
 		NewPassword     string `json:"newPassword"`
 	}
 	if err := httpx.DecodeJSONBody(w, r, &body, 4096); err != nil {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "请求格式错误")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid request format")
 		return
 	}
 	select {
@@ -569,7 +569,7 @@ func (m *Manager) HandlePassword(w http.ResponseWriter, r *http.Request, deps De
 		defer func() { <-m.loginSem }()
 	default:
 		w.Header().Set("Retry-After", "2")
-		httpx.WriteAPIError(w, http.StatusTooManyRequests, httpx.CodeBusy, "密码校验繁忙，请稍后再试")
+		httpx.WriteAPIError(w, http.StatusTooManyRequests, httpx.CodeBusy, "password verification is busy, please retry later")
 		return
 	}
 	if err := m.ChangePassword(body.CurrentPassword, body.NewPassword); err != nil {
@@ -577,26 +577,26 @@ func (m *Manager) HandlePassword(w http.ResponseWriter, r *http.Request, deps De
 		switch {
 		case errors.Is(err, ErrWrongPassword):
 			m.RecordLoginFailure(clientIP, now)
-			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodePasswordChangeFailed, "当前密码错误")
+			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodePasswordChangeFailed, "incorrect current password")
 		case errors.Is(err, ErrEmptyPassword):
 			m.ClearLoginFailures(clientIP)
-			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "新密码不能为空")
+			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "the new password cannot be empty")
 		case errors.Is(err, ErrPasswordTooShort):
 			m.ClearLoginFailures(clientIP)
-			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "新密码长度至少 8 位")
+			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "the new password must be at least 8 characters")
 		case errors.Is(err, ErrDisabled):
-			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodePasswordChangeFailed, "鉴权未启用或配置异常")
+			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodePasswordChangeFailed, "authentication is not enabled or the configuration is abnormal")
 		case errors.Is(err, ErrConflict):
-			httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "鉴权配置已被并发修改，请重试")
+			httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "the authentication configuration was modified concurrently, please retry")
 		case errors.Is(err, ErrUnavailable):
-			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "鉴权配置不可用")
+			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "authentication configuration unavailable")
 		default:
-			httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "修改密码失败，请稍后重试")
+			httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to change the password, please retry later")
 		}
 		return
 	}
 	m.ClearLoginFailures(clientIP)
-	deps.audit("security", "notice", "已修改管理密码并失效旧会话", map[string]string{
+	deps.audit("security", "notice", "the admin password was changed and old sessions invalidated", map[string]string{
 		"client": httpx.ClientIP(r),
 	})
 	clearSessionCookie(w, r)

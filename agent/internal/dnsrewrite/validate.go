@@ -29,10 +29,10 @@ const (
 )
 
 var (
-	ErrClosed     = errors.New("本地解析写入尚未开放")
-	ErrProtected  = errors.New("管理域名不可改写")
-	ErrRolledBack = errors.New("解析变更失败，已还原")
-	ErrPending    = errors.New("上一次变更尚未恢复")
+	ErrClosed     = errors.New("local resolution writes are not open yet")
+	ErrProtected  = errors.New("management domains cannot be rewritten")
+	ErrRolledBack = errors.New("resolution change failed, restored")
+	ErrPending    = errors.New("the previous change has not been restored yet")
 	// Neutral baseline names that stay protected even without site.json;
 	// deployment-specific console/service domains come from SiteConfig.
 	DefaultProtectedDomains = []string{
@@ -130,15 +130,15 @@ func RebuildChecks(basis, entries []DNSRewrite) []Check {
 func NormalizeDomain(raw string) (string, error) {
 	d := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(raw), "."))
 	if len(d) < 3 || len(d) > 253 || !strings.Contains(d, ".") {
-		return "", errors.New("域名无效")
+		return "", errors.New("invalid domain")
 	}
 	for _, label := range strings.Split(d, ".") {
 		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
-			return "", errors.New("域名无效")
+			return "", errors.New("invalid domain")
 		}
 		for _, c := range label {
 			if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
-				return "", errors.New("域名无效")
+				return "", errors.New("invalid domain")
 			}
 		}
 	}
@@ -178,19 +178,19 @@ func Normalize(in DNSRewrite, site *config.SiteConfig, reserved []string) (DNSRe
 	if v := strings.TrimSpace(in.A); v != "" {
 		a, e := netip.ParseAddr(v)
 		if e != nil || !a.Is4() || !usable(a) {
-			return DNSRewrite{}, errors.New("IPv4 地址无效")
+			return DNSRewrite{}, errors.New("invalid IPv4 address")
 		}
 		out.A = a.String()
 	}
 	if v := strings.TrimSpace(in.AAAA); v != "" {
 		a, e := netip.ParseAddr(v)
 		if e != nil || !a.Is6() || a.Is4In6() || !usable(a) {
-			return DNSRewrite{}, errors.New("IPv6 地址无效")
+			return DNSRewrite{}, errors.New("invalid IPv6 address")
 		}
 		out.AAAA = a.String()
 	}
 	if out.A == "" && out.AAAA == "" {
-		return DNSRewrite{}, errors.New("至少填写一个地址")
+		return DNSRewrite{}, errors.New("please provide at least one address")
 	}
 	return out, nil
 }

@@ -224,7 +224,7 @@ func SendMagicPacketUDP(site *config.SiteConfig, mac net.HardwareAddr) error {
 		if lastErr != nil {
 			return lastErr
 		}
-		return errors.New("无法发送广播魔术包")
+		return errors.New("cannot send the broadcast magic packet")
 	}
 	return nil
 }
@@ -363,7 +363,7 @@ func MarkEnforcedZoneRules(rules []ZoneFirewallRule, inetOK, bridgeOK bool, enfo
 func ApplyZoneFirewallNFT(ctx context.Context, site *config.SiteConfig, installedRouter bool, rules []ZoneFirewallRule, iotMACs []string) (bool, string, map[string]bool) {
 	enforced := make(map[string]bool, len(rules))
 	if !installedRouter {
-		return false, "非实机网关环境，安全域配置已保存（未下发内核）", enforced
+		return false, "not a physical gateway environment, the security-zone configuration was saved (not deployed to the kernel)", enforced
 	}
 	flags := SummarizeZoneFlags(rules)
 	c, cancel := context.WithTimeout(ctx, 8*time.Second)
@@ -385,10 +385,10 @@ func ApplyZoneFirewallNFT(ctx context.Context, site *config.SiteConfig, installe
 		_ = sysx.Command(c, "nft", "delete", "table", "bridge", ZBFBridgeTable).Run()
 	}
 	if len(iotMACs) == 0 {
-		return false, "规则已保存（当前尚未标记 IoT 角色设备，IoT 隔离规则暂未下发内核）", enforced
+		return false, "the rule was saved (no device is marked with the IoT role yet, the IoT isolation rule has not been deployed to the kernel)", enforced
 	}
 	if !needInet && !needBridge {
-		return true, "已清空自定义安全域拦截规则", enforced
+		return true, "custom security-zone block rules cleared", enforced
 	}
 
 	var inetOK, bridgeOK bool
@@ -413,7 +413,7 @@ func ApplyZoneFirewallNFT(ctx context.Context, site *config.SiteConfig, installe
 	}
 	MarkEnforcedZoneRules(rules, inetOK, bridgeOK, enforced)
 	if len(errs) > 0 {
-		return false, "nftables 部分下发失败: " + strings.Join(errs, "; "), enforced
+		return false, "nftables partial deployment failed: " + strings.Join(errs, "; "), enforced
 	}
-	return true, fmt.Sprintf("已对 %d 台 IoT 设备生效 L2/L3 安全域 nftables 隔离", len(iotMACs)), enforced
+	return true, fmt.Sprintf("L2/L3 security-zone nftables isolation applied to %d IoT device(s)", len(iotMACs)), enforced
 }

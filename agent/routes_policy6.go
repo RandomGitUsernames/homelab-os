@@ -111,14 +111,14 @@ func defaultZoneRules() []ZoneFirewallRule {
 		lanTarget = subnet
 	}
 	return []ZoneFirewallRule{
-		{ID: "zbf-iot-int-est", SrcZone: "iot", DstZone: "internal", Name: "允许已建立连接回包 (Established / Related)", Action: "allow", ProtoPort: "ALL / CT STATE", Enabled: true, Builtin: true},
-		{ID: "zbf-iot-int-ha", SrcZone: "iot", DstZone: "internal", Name: "允许传感器与猫眼推送至 Home Assistant", Action: "allow", ProtoPort: "TCP 8123 / UDP 5353", Enabled: true, Builtin: true},
-		{ID: "zbf-iot-int-drop", SrcZone: "iot", DstZone: "internal", Name: "拦截 IoT 经主路由向内网发起 TCP 主动扫描", Action: "block", ProtoPort: "TCP SYN -> " + lanTarget, Enabled: true, Builtin: true},
-		{ID: "zbf-iot-vpn-drop", SrcZone: "iot", DstZone: "vpn", Name: "禁止 IoT 设备访问 Tailscale VPN 子网", Action: "block", ProtoPort: "ALL -> 100.64.0.0/10", Enabled: true, Builtin: true},
-		{ID: "zbf-iot-ext-lim", SrcZone: "iot", DstZone: "external", Name: "限制 IoT 直连外网仅走 443 / 8883 端口（可选）", Action: "limit", ProtoPort: "TCP 443 / 8883 (非代理流)", Enabled: false, Builtin: true},
-		{ID: "zbf-iot-gw-lim", SrcZone: "iot", DstZone: "gateway", Name: "禁止 IoT 访问主路由管理端口 (SSH / Web / API)", Action: "limit", ProtoPort: "TCP 22/80/443/4180/9090", Enabled: true, Builtin: true},
-		{ID: "zbf-vpn-int-ok", SrcZone: "vpn", DstZone: "internal", Name: "允许 Tailscale 回家访问内网设备", Action: "allow", ProtoPort: "ALL", Enabled: true, Builtin: true},
-		{ID: "zbf-ext-gw-drop", SrcZone: "external", DstZone: "gateway", Name: "严格拦截公网直接入站管理口", Action: "block", ProtoPort: "ALL INBOUND", Enabled: true, Builtin: true},
+		{ID: "zbf-iot-int-est", SrcZone: "iot", DstZone: "internal", Name: "Allow established / related return traffic", Action: "allow", ProtoPort: "ALL / CT STATE", Enabled: true, Builtin: true},
+		{ID: "zbf-iot-int-ha", SrcZone: "iot", DstZone: "internal", Name: "Allow sensor and doorbell pushes to Home Assistant", Action: "allow", ProtoPort: "TCP 8123 / UDP 5353", Enabled: true, Builtin: true},
+		{ID: "zbf-iot-int-drop", SrcZone: "iot", DstZone: "internal", Name: "Block IoT TCP active scans toward the LAN", Action: "block", ProtoPort: "TCP SYN -> " + lanTarget, Enabled: true, Builtin: true},
+		{ID: "zbf-iot-vpn-drop", SrcZone: "iot", DstZone: "vpn", Name: "Block IoT devices from the Tailscale VPN subnet", Action: "block", ProtoPort: "ALL -> 100.64.0.0/10", Enabled: true, Builtin: true},
+		{ID: "zbf-iot-ext-lim", SrcZone: "iot", DstZone: "external", Name: "Limit direct IoT internet access to ports 443 / 8883 (optional)", Action: "limit", ProtoPort: "TCP 443 / 8883 (non-proxy flows)", Enabled: false, Builtin: true},
+		{ID: "zbf-iot-gw-lim", SrcZone: "iot", DstZone: "gateway", Name: "Block IoT access to router admin ports (SSH / Web / API)", Action: "limit", ProtoPort: "TCP 22/80/443/4180/9090", Enabled: true, Builtin: true},
+		{ID: "zbf-vpn-int-ok", SrcZone: "vpn", DstZone: "internal", Name: "Allow Tailscale remote access to LAN devices", Action: "allow", ProtoPort: "ALL", Enabled: true, Builtin: true},
+		{ID: "zbf-ext-gw-drop", SrcZone: "external", DstZone: "gateway", Name: "Strictly block direct inbound admin access from WAN", Action: "block", ProtoPort: "ALL INBOUND", Enabled: true, Builtin: true},
 	}
 }
 
@@ -181,7 +181,7 @@ func (s *policy6State) dataDir() string {
 
 func (s *policy6State) saveDevicesLocked() error {
 	if s.deviceReadFailed || installedRouter && !routerVolumeReady(s.dataDir()) {
-		return fmt.Errorf("设备策略存储未就绪")
+		return fmt.Errorf("the device policy store is not ready")
 	}
 	if s.devPath == "" {
 		return nil
@@ -264,6 +264,10 @@ func (d agentPolicyDeps) RecordAudit(kind, level, summary string, fields map[str
 }
 
 func (d agentPolicyDeps) HandleSQMMode(w http.ResponseWriter, r *http.Request) {
+	if splitGateway() {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: SQM is managed by the gateway and disabled on the app host")
+		return
+	}
 	opsBridge(d).handleSQMMode(w, r)
 }
 
@@ -297,12 +301,12 @@ func (h policy6Routes) handleClientsWOL(w http.ResponseWriter, r *http.Request) 
 		Name string `json:"name"`
 	}
 	if err := decodeJSONBody(w, r, &req, 4096); err != nil {
-		writeDecodeJSONError(w, err, "无效请求体")
+		writeDecodeJSONError(w, err, "invalid request body")
 		return
 	}
 	hw, err := net.ParseMAC(strings.TrimSpace(req.MAC))
 	if err != nil || len(hw) != 6 || hw[0]&0x01 != 0 || hw.String() == "00:00:00:00:00:00" {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效的单播 MAC 地址")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid unicast MAC address")
 		return
 	}
 	macUpper := strings.ToUpper(hw.String())
@@ -310,7 +314,7 @@ func (h policy6Routes) handleClientsWOL(w http.ResponseWriter, r *http.Request) 
 		p6.mu.Lock()
 		if last, ok := p6.wolLast[macUpper]; ok && time.Since(last) < time.Second {
 			p6.mu.Unlock()
-			writeAPIError(w, http.StatusTooManyRequests, httpx.CodeRateLimited, "操作过于频繁，请 1 秒后再试")
+			writeAPIError(w, http.StatusTooManyRequests, httpx.CodeRateLimited, "operations are too frequent, please retry in 1 second")
 			return
 		}
 		p6.wolLast[macUpper] = time.Now()
@@ -322,10 +326,10 @@ func (h policy6Routes) handleClientsWOL(w http.ResponseWriter, r *http.Request) 
 	}
 	if err := sender(hw); err != nil {
 		log.Printf("wol: send magic packet to %s failed: %v", macUpper, err)
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "发送魔术包失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to send the magic packet")
 		return
 	}
-	h.deps.RecordAudit("operation", "notice", "发送远程开机魔术包", map[string]string{
+	h.deps.RecordAudit("operation", "notice", "send remote wake magic packet", map[string]string{
 		"mac":    macUpper,
 		"name":   strings.TrimSpace(req.Name),
 		"status": "ok",
@@ -333,7 +337,7 @@ func (h policy6Routes) handleClientsWOL(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, map[string]any{
 		"ok":      true,
 		"mac":     macUpper,
-		"message": "已向 " + macUpper + " 发送局域网 Wake-on-LAN 魔术包",
+		"message": "to " + macUpper + " send LAN Wake-on-LAN magic packet",
 	})
 }
 
@@ -353,7 +357,7 @@ func (s *policy6State) applyZoneMutationLocked(req policyZoneMutation) (int, str
 				return 0, ""
 			}
 		}
-		return http.StatusNotFound, "未找到该规则"
+		return http.StatusNotFound, "rule not found"
 	case "add":
 		nr := req.Rule
 		nr.SrcZone = strings.ToLower(strings.TrimSpace(nr.SrcZone))
@@ -362,10 +366,10 @@ func (s *policy6State) applyZoneMutationLocked(req policyZoneMutation) (int, str
 		nr.Name = strings.TrimSpace(nr.Name)
 		nr.ProtoPort = strings.TrimSpace(nr.ProtoPort)
 		if !validZones[nr.SrcZone] || !validZones[nr.DstZone] || !validZbfActs[nr.Action] || nr.Name == "" {
-			return http.StatusBadRequest, "无效的区域或规则参数"
+			return http.StatusBadRequest, "invalid zone or rule parameters"
 		}
 		if len(s.zoneStore.Rules) >= policy6MaxZones {
-			return http.StatusConflict, "区域规则数量已达上限 (64)"
+			return http.StatusConflict, "the zone rule count reached the limit (64)"
 		}
 		if nr.ProtoPort == "" {
 			nr.ProtoPort = "ALL"
@@ -379,22 +383,22 @@ func (s *policy6State) applyZoneMutationLocked(req policyZoneMutation) (int, str
 		for i := range s.zoneStore.Rules {
 			if s.zoneStore.Rules[i].ID == req.ID {
 				if s.zoneStore.Rules[i].Builtin {
-					return http.StatusForbidden, "内置基础规则不可删除，可关闭开关停用"
+					return http.StatusForbidden, "built-in base rules cannot be deleted; toggle the switch to disable"
 				}
 				s.zoneStore.Rules = append(s.zoneStore.Rules[:i], s.zoneStore.Rules[i+1:]...)
 				return 0, ""
 			}
 		}
-		return http.StatusNotFound, "未找到该规则"
+		return http.StatusNotFound, "rule not found"
 	default:
-		return http.StatusBadRequest, "未知操作"
+		return http.StatusBadRequest, "unknown operation"
 	}
 }
 
 func (h policy6Routes) handlePolicyZones(w http.ResponseWriter, r *http.Request) {
 	p6 := h.deps.Policy6()
 	if p6 == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "策略服务未初始化")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "the policy service is not initialized")
 		return
 	}
 	switch r.Method {
@@ -409,7 +413,7 @@ func (h policy6Routes) handlePolicyZones(w http.ResponseWriter, r *http.Request)
 	case http.MethodPost:
 		var req policyZoneMutation
 		if err := decodeJSONBody(w, r, &req, 8192); err != nil {
-			writeDecodeJSONError(w, err, "无效请求体")
+			writeDecodeJSONError(w, err, "invalid request body")
 			return
 		}
 		p6.mu.Lock()
@@ -422,11 +426,11 @@ func (h policy6Routes) handlePolicyZones(w http.ResponseWriter, r *http.Request)
 		p6.mu.Unlock()
 		if err != nil {
 			log.Printf("policy6: save zones failed: %v", err)
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存失败")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "save failed")
 			return
 		}
 		applied, msg, updatedRules := p6.reconcileZBF(context.WithoutCancel(r.Context()))
-		h.deps.RecordAudit("operation", "notice", "变更安全域防火墙规则", map[string]string{
+		h.deps.RecordAudit("operation", "notice", "change security-zone firewall rules", map[string]string{
 			"action":     req.Action,
 			"id":         req.ID,
 			"nftApplied": fmt.Sprintf("%v", applied),

@@ -106,7 +106,7 @@ func (h fileWritesRoutes) register(mux *http.ServeMux) {
 func pinDriveDir(w http.ResponseWriter, base, dir string) (string, func(), bool) {
 	pinned, release, err := drive.PinDir(base, dir)
 	if err != nil {
-		writeJSONStatus(w, http.StatusConflict, map[string]any{"ok": false, "error": "目录已变化，请刷新后重试"})
+		writeJSONStatus(w, http.StatusConflict, map[string]any{"ok": false, "error": "the directory has changed, please refresh and retry"})
 		return "", nil, false
 	}
 	return pinned, release, true
@@ -127,11 +127,11 @@ func (h fileWritesRoutes) handleFilesBatchRename(w http.ResponseWriter, r *http.
 		return
 	}
 	if len(body.Items) == 0 || len(body.Items) > 500 {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "重命名项数需在 1 ~ 500 之间"})
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "the number of items to rename must be 1 to 500"})
 		return
 	}
 	if !driveFilesMu.TryLock() {
-		writeJSONStatus(w, http.StatusConflict, map[string]any{"ok": false, "error": "其他文件操作正在进行，请稍后再试"})
+		writeJSONStatus(w, http.StatusConflict, map[string]any{"ok": false, "error": "another file operation is running, please retry later"})
 		return
 	}
 	defer driveFilesMu.Unlock()
@@ -142,7 +142,7 @@ func (h fileWritesRoutes) handleFilesBatchRename(w http.ResponseWriter, r *http.
 	}
 	dirInfo, err := os.Stat(realDir)
 	if err != nil || !dirInfo.IsDir() {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "目标目录不存在"})
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "the target directory does not exist"})
 		return
 	}
 	ops, status, errMsg := validateBatchRenameOps(root, realBase, realDir, cleanRel, body.Items)
@@ -166,7 +166,7 @@ func (h fileWritesRoutes) handleFilesBatchRename(w http.ResponseWriter, r *http.
 		writeJSONStatus(w, status, map[string]any{"ok": false, "rolledBack": rbOk, "error": errMsg})
 		return
 	}
-	h.deps.RecordAudit("operation", "notice", fmt.Sprintf("批量重命名 %d 项文件", len(ops)), map[string]string{
+	h.deps.RecordAudit("operation", "notice", fmt.Sprintf("batch rename %d file(s)", len(ops)), map[string]string{
 		"root": root.ID, "dir": cleanRel, "count": strconv.Itoa(len(ops)), "client": requestClientIP(r),
 	})
 	writeJSON(w, map[string]any{"ok": true, "renamed": len(ops)})
@@ -176,7 +176,7 @@ func validateBatchRenameOps(root driveFileRoot, realBase, realDir, cleanRel stri
 	// Read existing entries for case-insensitive conflict detection (critical on exFAT volumes).
 	dirEntries, err := os.ReadDir(realDir)
 	if err != nil {
-		return nil, http.StatusInternalServerError, "无法读取目录"
+		return nil, http.StatusInternalServerError, "cannot read the directory"
 	}
 	caseInsensitiveFS := strings.EqualFold(root.Filesystem, "exfat") || strings.EqualFold(root.Filesystem, "vfat")
 	normKey := func(name string) string {
@@ -199,38 +199,38 @@ func validateBatchRenameOps(root driveFileRoot, realBase, realDir, cleanRel stri
 		from := it.From
 		to := strings.TrimSpace(it.To)
 		if protectedEntry(root, cleanRel, from) || protectedEntry(root, cleanRel, to) {
-			return nil, http.StatusForbidden, fmt.Sprintf("系统关键目录 %s 禁止重命名", from)
+			return nil, http.StatusForbidden, fmt.Sprintf("renaming the critical system directory %s is forbidden", from)
 		}
 		if !isValidFileName(from) || !isValidFileName(to) {
-			return nil, http.StatusBadRequest, fmt.Sprintf("非法文件名: %q -> %q", from, to)
+			return nil, http.StatusBadRequest, fmt.Sprintf("illegal file name: %q -> %q", from, to)
 		}
 		if caseInsensitiveFS && (strings.ContainsAny(to, `:*?"<>|`) || strings.HasSuffix(to, ".")) {
-			return nil, http.StatusBadRequest, fmt.Sprintf("exFAT 硬盘不支持该字符或以点结尾: %q", to)
+			return nil, http.StatusBadRequest, fmt.Sprintf("the exFAT drive does not support this character or a trailing dot: %q", to)
 		}
 		if from == to {
 			continue
 		}
 		fk, tk := normKey(from), normKey(to)
 		if seenFrom[fk] {
-			return nil, http.StatusBadRequest, "重复的源文件: " + from
+			return nil, http.StatusBadRequest, "duplicate source files: " + from
 		}
 		if seenTo[tk] {
-			return nil, http.StatusConflict, "目标文件名冲突: " + to
+			return nil, http.StatusConflict, "target file name conflict: " + to
 		}
 		seenFrom[fk], seenTo[tk] = true, true
 
 		srcPath := filepath.Join(realDir, from)
 		fi, err := os.Lstat(srcPath)
 		if err != nil {
-			return nil, http.StatusNotFound, "源文件不存在: " + from
+			return nil, http.StatusNotFound, "source file does not exist: " + from
 		}
 		if fi.Mode()&os.ModeSymlink != 0 {
 			if resolved, rerr := filepath.EvalSymlinks(srcPath); rerr != nil || !isSubpath(realBase, resolved) {
-				return nil, http.StatusForbidden, "禁止重命名越界软链接: " + from
+				return nil, http.StatusForbidden, "renaming a symlink that escapes the root is forbidden: " + from
 			}
 		}
 		if fi.IsDir() && containsMount(srcPath, mounts) {
-			return nil, http.StatusForbidden, "目录包含挂载点，禁止移动或重命名"
+			return nil, http.StatusForbidden, "the directory contains mount points, move or rename forbidden"
 		}
 		ops = append(ops, batchRenameOp{
 			from:    from,
@@ -243,7 +243,7 @@ func validateBatchRenameOps(root driveFileRoot, realBase, realDir, cleanRel stri
 	for _, op := range ops {
 		tk := normKey(op.to)
 		if existingName, exists := existingKeys[tk]; exists && !seenFrom[tk] {
-			return nil, http.StatusConflict, fmt.Sprintf("目标文件已存在: %s (冲突于 %s)", op.to, existingName)
+			return nil, http.StatusConflict, fmt.Sprintf("the target file already exists: %s (conflict at %s)", op.to, existingName)
 		}
 	}
 	return ops, http.StatusOK, ""
@@ -271,7 +271,7 @@ func executeTwoPhaseRename(realDir string, ops []batchRenameOp) (int, bool, stri
 			if os.IsExist(err) {
 				statusCode = http.StatusConflict
 			}
-			return statusCode, rbOk, fmt.Sprintf("重命名失败 (%s)", op.from)
+			return statusCode, rbOk, fmt.Sprintf("rename failed (%s)", op.from)
 		}
 		movedToTmp = i + 1
 	}
@@ -294,7 +294,7 @@ func executeTwoPhaseRename(realDir string, ops []batchRenameOp) (int, bool, stri
 			if os.IsExist(err) {
 				statusCode = http.StatusConflict
 			}
-			return statusCode, rbOk, fmt.Sprintf("写入目标文件名失败 (%s)", op.to)
+			return statusCode, rbOk, fmt.Sprintf("failed to write the target file name (%s)", op.to)
 		}
 		movedToDst = i + 1
 	}
@@ -316,11 +316,11 @@ func (h fileWritesRoutes) handleFilesDelete(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if len(body.Names) == 0 || len(body.Names) > 500 {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "删除项数需在 1 ~ 500 之间"})
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "the number of items to delete must be 1 to 500"})
 		return
 	}
 	if !driveFilesMu.TryLock() {
-		writeJSONStatus(w, http.StatusConflict, map[string]any{"ok": false, "error": "其他文件操作正在进行，请稍后再试"})
+		writeJSONStatus(w, http.StatusConflict, map[string]any{"ok": false, "error": "another file operation is running, please retry later"})
 		return
 	}
 	defer driveFilesMu.Unlock()
@@ -331,16 +331,16 @@ func (h fileWritesRoutes) handleFilesDelete(w http.ResponseWriter, r *http.Reque
 	}
 	dirInfo, err := os.Stat(realDir)
 	if err != nil || !dirInfo.IsDir() {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "目标目录不存在"})
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "the target directory does not exist"})
 		return
 	}
 	for _, name := range body.Names {
 		if !isValidFileName(name) {
-			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": fmt.Sprintf("非法文件名: %q", name)})
+			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": fmt.Sprintf("illegal file name: %q", name)})
 			return
 		}
 		if protectedEntry(root, cleanRel, name) {
-			writeJSONStatus(w, http.StatusForbidden, map[string]any{"ok": false, "error": fmt.Sprintf("系统核心目录 %s 受保护，禁止删除", name)})
+			writeJSONStatus(w, http.StatusForbidden, map[string]any{"ok": false, "error": fmt.Sprintf("the core system directory %s is protected, deletion forbidden", name)})
 			return
 		}
 	}
@@ -348,7 +348,7 @@ func (h fileWritesRoutes) handleFilesDelete(w http.ResponseWriter, r *http.Reque
 	if !h.deps.Confirmed(r, "drive-delete", confirmTarget) {
 		writeJSONStatus(w, http.StatusPreconditionRequired, map[string]any{
 			"ok":            false,
-			"error":         "需要二次确认",
+			"error":         "re-confirmation required",
 			"confirmOp":     "drive-delete",
 			"confirmTarget": confirmTarget,
 		})
@@ -374,19 +374,19 @@ func (h fileWritesRoutes) handleFilesDelete(w http.ResponseWriter, r *http.Reque
 			derr = os.RemoveAll(t.fullPath)
 		}
 		if derr != nil {
-			h.deps.RecordAudit("operation", "warn", fmt.Sprintf("永久删除中断（已删 %d 项）", deleted), map[string]string{
+			h.deps.RecordAudit("operation", "warn", fmt.Sprintf("permanent deletion interrupted (%d items deleted)", deleted), map[string]string{
 				"root": body.Root, "dir": cleanRel, "failed": t.name, "client": requestClientIP(r),
 			})
 			writeJSONStatus(w, http.StatusInternalServerError, map[string]any{
 				"ok":      false,
 				"deleted": deleted,
-				"error":   fmt.Sprintf("删除 %s 失败", t.name),
+				"error":   fmt.Sprintf("failed to delete %s", t.name),
 			})
 			return
 		}
 		deleted++
 	}
-	h.deps.RecordAudit("operation", "warn", fmt.Sprintf("永久删除 %d 项文件", deleted), map[string]string{"root": body.Root, "dir": cleanRel, "client": requestClientIP(r)})
+	h.deps.RecordAudit("operation", "warn", fmt.Sprintf("permanently delete %d file(s)", deleted), map[string]string{"root": body.Root, "dir": cleanRel, "client": requestClientIP(r)})
 	writeJSON(w, map[string]any{"ok": true, "deleted": deleted})
 }
 
@@ -406,14 +406,14 @@ func collectDeleteTargets(root driveFileRoot, realBase, realDir string, names []
 		seen[key] = true
 		targetPath := filepath.Join(realDir, name)
 		if !isSubpath(realBase, targetPath) || targetPath == realBase {
-			return nil, http.StatusForbidden, "路径越界，禁止删除"
+			return nil, http.StatusForbidden, "the path escapes the allowed root, deletion forbidden"
 		}
 		fi, lerr := os.Lstat(targetPath)
 		if lerr != nil {
-			return nil, http.StatusNotFound, "文件或目录不存在: " + name
+			return nil, http.StatusNotFound, "file or directory does not exist: " + name
 		}
 		if fi.IsDir() && containsMount(targetPath, mounts) {
-			return nil, http.StatusForbidden, "目录包含挂载点，禁止删除"
+			return nil, http.StatusForbidden, "the directory contains mount points, deletion forbidden"
 		}
 		targets = append(targets, driveDeleteItem{
 			name:      name,
@@ -440,11 +440,11 @@ func (h fileWritesRoutes) handleFilesMkdir(w http.ResponseWriter, r *http.Reques
 	}
 	name := strings.TrimSpace(body.Name)
 	if !isValidFileName(name) {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": fmt.Sprintf("非法文件夹名: %q", name)})
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": fmt.Sprintf("illegal folder name: %q", name)})
 		return
 	}
 	if !driveFilesMu.TryLock() {
-		writeJSONStatus(w, http.StatusConflict, map[string]any{"ok": false, "error": "其他文件操作正在进行，请稍后再试"})
+		writeJSONStatus(w, http.StatusConflict, map[string]any{"ok": false, "error": "another file operation is running, please retry later"})
 		return
 	}
 	defer driveFilesMu.Unlock()
@@ -455,16 +455,16 @@ func (h fileWritesRoutes) handleFilesMkdir(w http.ResponseWriter, r *http.Reques
 	}
 	caseInsensitiveFS := strings.EqualFold(root.Filesystem, "exfat") || strings.EqualFold(root.Filesystem, "vfat")
 	if caseInsensitiveFS && (strings.ContainsAny(name, `:*?"<>|`) || strings.HasSuffix(name, ".")) {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": fmt.Sprintf("exFAT 硬盘不支持该字符或以点结尾: %q", name)})
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": fmt.Sprintf("the exFAT drive does not support this character or a trailing dot: %q", name)})
 		return
 	}
 	targetPath := filepath.Join(realDir, name)
 	if !isSubpath(realBase, targetPath) {
-		writeJSONStatus(w, http.StatusForbidden, map[string]any{"ok": false, "error": "路径越界"})
+		writeJSONStatus(w, http.StatusForbidden, map[string]any{"ok": false, "error": "path escapes the allowed root"})
 		return
 	}
 	if protectedEntry(root, cleanRel, name) {
-		writeJSONStatus(w, http.StatusForbidden, map[string]any{"ok": false, "error": "受保护的系统目录"})
+		writeJSONStatus(w, http.StatusForbidden, map[string]any{"ok": false, "error": "protected system directory"})
 		return
 	}
 	pinned, release, ok := pinDriveDir(w, realBase, realDir)
@@ -474,14 +474,14 @@ func (h fileWritesRoutes) handleFilesMkdir(w http.ResponseWriter, r *http.Reques
 	defer release()
 	if err := os.Mkdir(filepath.Join(pinned, name), 0o755); err != nil {
 		if os.IsExist(err) {
-			writeJSONStatus(w, http.StatusConflict, map[string]any{"ok": false, "error": "同名文件或文件夹已存在: " + name})
+			writeJSONStatus(w, http.StatusConflict, map[string]any{"ok": false, "error": "a file or folder with the same name already exists: " + name})
 			return
 		}
-		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "新建文件夹失败"})
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "failed to create the folder"})
 		return
 	}
 	newRel := path.Clean("/" + strings.TrimPrefix(cleanRel, "/") + "/" + name)
-	h.deps.RecordAudit("operation", "info", "新建文件夹 "+name, map[string]string{
+	h.deps.RecordAudit("operation", "info", "New folder "+name, map[string]string{
 		"root": root.ID, "dir": cleanRel, "path": newRel, "client": requestClientIP(r),
 	})
 	writeJSON(w, map[string]any{"ok": true, "path": newRel})
@@ -503,11 +503,11 @@ func (h fileWritesRoutes) handleFilesMove(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if len(body.Names) == 0 || len(body.Names) > 500 {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "移动项数需在 1 ~ 500 之间"})
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "the number of items to move must be 1 to 500"})
 		return
 	}
 	if !driveFilesMu.TryLock() {
-		writeJSONStatus(w, http.StatusConflict, map[string]any{"ok": false, "error": "其他文件操作正在进行，请稍后再试"})
+		writeJSONStatus(w, http.StatusConflict, map[string]any{"ok": false, "error": "another file operation is running, please retry later"})
 		return
 	}
 	defer driveFilesMu.Unlock()
@@ -528,7 +528,7 @@ func (h fileWritesRoutes) handleFilesMove(w http.ResponseWriter, r *http.Request
 	}
 	toInfo, err := os.Stat(realTo)
 	if err != nil || !toInfo.IsDir() {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "目标文件夹不存在"})
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "the target folder does not exist"})
 		return
 	}
 	ops, status, errMsg := collectMoveOps(root, realBase, realFrom, realTo, cleanFrom, cleanTo, body.Names)
@@ -562,12 +562,12 @@ func (h fileWritesRoutes) handleFilesMove(w http.ResponseWriter, r *http.Request
 			if os.IsExist(err) {
 				sc = http.StatusConflict
 			}
-			writeJSONStatus(w, sc, map[string]any{"ok": false, "rolledBack": rbOk, "error": fmt.Sprintf("移动 %s 失败（目标可能已存在同名项）", op.name)})
+			writeJSONStatus(w, sc, map[string]any{"ok": false, "rolledBack": rbOk, "error": fmt.Sprintf("failed to move %s (an item with the same name may exist at the target)", op.name)})
 			return
 		}
 		moved++
 	}
-	h.deps.RecordAudit("operation", "notice", fmt.Sprintf("移动 %d 项文件", moved), map[string]string{
+	h.deps.RecordAudit("operation", "notice", fmt.Sprintf("move %d file(s)", moved), map[string]string{
 		"root": root.ID, "fromDir": cleanFrom, "toDir": cleanTo, "count": strconv.Itoa(moved), "client": requestClientIP(r),
 	})
 	writeJSON(w, map[string]any{"ok": true, "moved": moved})
@@ -580,10 +580,10 @@ func collectMoveOps(root driveFileRoot, realBase, realFrom, realTo, cleanFrom, c
 	caseInsensitive := strings.EqualFold(root.Filesystem, "exfat") || strings.EqualFold(root.Filesystem, "vfat")
 	for _, name := range names {
 		if !isValidFileName(name) {
-			return nil, http.StatusBadRequest, fmt.Sprintf("非法文件名: %q", name)
+			return nil, http.StatusBadRequest, fmt.Sprintf("illegal file name: %q", name)
 		}
 		if protectedEntry(root, cleanFrom, name) || protectedEntry(root, cleanTo, name) {
-			return nil, http.StatusForbidden, fmt.Sprintf("系统核心目录 %s 受保护，禁止移动", name)
+			return nil, http.StatusForbidden, fmt.Sprintf("the core system directory %s is protected, moving forbidden", name)
 		}
 		key := name
 		if caseInsensitive {
@@ -596,17 +596,17 @@ func collectMoveOps(root driveFileRoot, realBase, realFrom, realTo, cleanFrom, c
 		src := filepath.Join(realFrom, name)
 		dst := filepath.Join(realTo, name)
 		if !isSubpath(realBase, src) || !isSubpath(realBase, dst) {
-			return nil, http.StatusForbidden, "路径越界"
+			return nil, http.StatusForbidden, "path escapes the allowed root"
 		}
 		fi, lerr := os.Lstat(src)
 		if lerr != nil {
-			return nil, http.StatusNotFound, "源文件不存在: " + name
+			return nil, http.StatusNotFound, "source file does not exist: " + name
 		}
 		if fi.IsDir() && (realTo == src || isSubpath(src, realTo)) {
-			return nil, http.StatusBadRequest, fmt.Sprintf("不能将文件夹 %s 移动到自身或其子目录中", name)
+			return nil, http.StatusBadRequest, fmt.Sprintf("cannot move the folder %s into itself or its subdirectory", name)
 		}
 		if fi.IsDir() && containsMount(src, mounts) {
-			return nil, http.StatusForbidden, "目录包含挂载点，禁止移动或重命名"
+			return nil, http.StatusForbidden, "the directory contains mount points, move or rename forbidden"
 		}
 		ops = append(ops, driveMoveOp{name: name, src: src, dst: dst})
 	}
@@ -622,7 +622,7 @@ func (h fileWritesRoutes) handleFilesUpload(w http.ResponseWriter, r *http.Reque
 	rootID := strings.TrimSpace(r.URL.Query().Get("root"))
 	dirRel := r.URL.Query().Get("dir")
 	if !driveFilesMu.TryLock() {
-		writeJSONStatus(w, http.StatusConflict, map[string]any{"ok": false, "error": "其他文件操作正在进行，请稍后再试"})
+		writeJSONStatus(w, http.StatusConflict, map[string]any{"ok": false, "error": "another file operation is running, please retry later"})
 		return
 	}
 	defer driveFilesMu.Unlock()
@@ -633,13 +633,13 @@ func (h fileWritesRoutes) handleFilesUpload(w http.ResponseWriter, r *http.Reque
 	}
 	dirInfo, err := os.Stat(realDir)
 	if err != nil || !dirInfo.IsDir() {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "目标目录不存在"})
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "the target directory does not exist"})
 		return
 	}
 	caseInsensitiveFS := strings.EqualFold(root.Filesystem, "exfat") || strings.EqualFold(root.Filesystem, "vfat")
 	mr, err := r.MultipartReader()
 	if err != nil {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "无效的上传格式"})
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid upload format"})
 		return
 	}
 	pinned, release, ok := pinDriveDir(w, realBase, realDir)
@@ -655,7 +655,7 @@ func (h fileWritesRoutes) handleFilesUpload(w http.ResponseWriter, r *http.Reque
 			break
 		}
 		if perr != nil {
-			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "uploaded": uploaded, "error": "读取上传流失败"})
+			writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "uploaded": uploaded, "error": "failed to read the upload stream"})
 			return
 		}
 		rawName, sc, msg := writeUploadedPart(part, root, cleanRel, pinned, uploaded, caseInsensitiveFS)
@@ -669,10 +669,10 @@ func (h fileWritesRoutes) handleFilesUpload(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	if uploaded == 0 {
-		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "uploaded": 0, "error": "未检测到上传文件"})
+		writeJSONStatus(w, http.StatusBadRequest, map[string]any{"ok": false, "uploaded": 0, "error": "no uploaded file detected"})
 		return
 	}
-	h.deps.RecordAudit("operation", "info", fmt.Sprintf("上传 %d 项文件", uploaded), map[string]string{
+	h.deps.RecordAudit("operation", "info", fmt.Sprintf("upload %d file(s)", uploaded), map[string]string{
 		"root": root.ID, "dir": cleanRel, "count": strconv.Itoa(uploaded), "client": requestClientIP(r),
 	})
 	writeJSON(w, map[string]any{"ok": true, "uploaded": uploaded, "names": uploadedNames})
@@ -687,13 +687,13 @@ func writeUploadedPart(part *multipart.Part, root driveFileRoot, cleanRel, dir s
 	}
 	if uploaded >= 500 || protectedEntry(root, cleanRel, rawName) || !isValidFileName(rawName) ||
 		(caseInsensitiveFS && (strings.ContainsAny(rawName, `:*?"<>|`) || strings.HasSuffix(rawName, ".") || strings.HasSuffix(rawName, " "))) {
-		return "", http.StatusBadRequest, "非法文件名: " + rawName
+		return "", http.StatusBadRequest, "illegal file name: " + rawName
 	}
 	dstPath := filepath.Join(dir, rawName)
 	// Stream straight to temp file in target dir so multi-GB uploads use almost zero RAM.
 	tmpFile, terr := os.CreateTemp(dir, ".hl_up_*")
 	if terr != nil {
-		return "", http.StatusInternalServerError, "创建临时文件失败"
+		return "", http.StatusInternalServerError, "failed to create the temporary file"
 	}
 	tmpPath := tmpFile.Name()
 	_, copyErr := io.Copy(tmpFile, part)
@@ -701,14 +701,14 @@ func writeUploadedPart(part *multipart.Part, root driveFileRoot, cleanRel, dir s
 	closeErr := tmpFile.Close()
 	if copyErr != nil || closeErr != nil {
 		_ = os.Remove(tmpPath)
-		return "", http.StatusInternalServerError, "写入文件失败"
+		return "", http.StatusInternalServerError, "file write failed"
 	}
 	if rnErr := fileRenameNoReplace(tmpPath, dstPath); rnErr != nil {
 		_ = os.Remove(tmpPath)
 		if os.IsExist(rnErr) {
-			return "", http.StatusConflict, fmt.Sprintf("目标已存在同名文件: %s", rawName)
+			return "", http.StatusConflict, fmt.Sprintf("a file with the same name already exists at the target: %s", rawName)
 		}
-		return "", http.StatusInternalServerError, fmt.Sprintf("保存 %s 失败", rawName)
+		return "", http.StatusInternalServerError, fmt.Sprintf("failed to save %s", rawName)
 	}
 	return rawName, http.StatusOK, ""
 }

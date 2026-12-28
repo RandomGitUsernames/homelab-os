@@ -119,7 +119,7 @@ func (e *Engine) syncFromMihomo() (map[string]GroupInfo, error) {
 					Target:  hs.GroupName,
 					From:    hst.LastManagedNode,
 					To:      g.Now,
-					Reason:  "检测到外部手动切换主机协议，已保护该主机协议",
+					Reason:  "an external manual host-protocol switch was detected, that host protocol is protected",
 					Applied: false,
 				})
 				e.savePersistedBestEffortLocked()
@@ -173,7 +173,7 @@ func (e *Engine) syncFromMihomo() (map[string]GroupInfo, error) {
 					Target:  ls.GroupName,
 					From:    lst.LastManagedNow,
 					To:      g.Now,
-					Reason:  "检测到外部手动变更，已暂停该车道自动托管",
+					Reason:  "an external manual change was detected, auto-management for that lane is paused",
 					Applied: false,
 				})
 				e.savePersistedBestEffortLocked()
@@ -228,7 +228,7 @@ func (e *Engine) RunCycle(ctx context.Context, includeStandby, doPeriodicWarm, d
 	if _, err := e.syncFromMihomo(); err != nil {
 		e.mu.Lock()
 		e.frozen = true
-		e.freezeReason = "Mihomo 控制接口暂不可达"
+		e.freezeReason = "the Mihomo control interface is unreachable"
 		e.mu.Unlock()
 		return
 	}
@@ -238,7 +238,7 @@ func (e *Engine) RunCycle(ctx context.Context, includeStandby, doPeriodicWarm, d
 		e.mu.Lock()
 		if !e.frozen {
 			e.frozen = true
-			e.freezeReason = "本地宽带 WAN 异常，已冻结自动切换"
+			e.freezeReason = "the local broadband WAN is abnormal, auto-switching frozen"
 			e.appendEventLocked(DecisionEvent{Kind: "freeze", Target: "WAN", Reason: e.freezeReason})
 			e.savePersistedBestEffortLocked()
 		}
@@ -344,7 +344,7 @@ func (e *Engine) runLivenessPass(ctx context.Context, carrying map[string]bool, 
 		e.mu.Lock()
 		if !e.frozen {
 			e.frozen = true
-			e.freezeReason = fmt.Sprintf("检测到 %d 台独立主机同时探测失败，疑似本地网络或目标异常，已冻结切换", failedHosts)
+			e.freezeReason = fmt.Sprintf("%d independent hosts failed probing at the same time, suspected local network or target issue, switching frozen", failedHosts)
 			e.appendEventLocked(DecisionEvent{Kind: "freeze", Target: "Global", Reason: e.freezeReason})
 			e.savePersistedBestEffortLocked()
 		}
@@ -357,7 +357,7 @@ func (e *Engine) runLivenessPass(ctx context.Context, carrying map[string]bool, 
 		if passedHosts >= 2 {
 			e.frozen = false
 			e.freezeReason = ""
-			e.appendEventLocked(DecisionEvent{Kind: "freeze", Target: "Global", Reason: "多台独立主机恢复连通，已解除自动切换冻结"})
+			e.appendEventLocked(DecisionEvent{Kind: "freeze", Target: "Global", Reason: "multiple independent hosts are reachable again, the auto-switch freeze was lifted"})
 			e.savePersistedBestEffortLocked()
 		} else {
 			e.mu.Unlock()

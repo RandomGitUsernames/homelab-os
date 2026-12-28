@@ -15,13 +15,13 @@ func (s *Store) DeviceDayBytes(ctx context.Context, now time.Time, macs []string
 		return result, nil
 	}
 	if s == nil || s.metrics == nil || s.metrics.readDB == nil {
-		return nil, errors.New("流量库不可用")
+		return nil, errors.New("the traffic database is unavailable")
 	}
 	args := []any{localMidnight(now, now.Location()).Unix(), now.Truncate(time.Minute).Unix()}
 	for _, mac := range macs {
 		key := normMAC(mac)
 		if key == "" {
-			return nil, errors.New("无效的设备标识")
+			return nil, errors.New("invalid device identifier")
 		}
 		args = append(args, key)
 		result[key] = 0

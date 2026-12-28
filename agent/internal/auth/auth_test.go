@@ -442,7 +442,7 @@ func TestHandlePasswordRateLimitMinLengthAndSessionRevocation(t *testing.T) {
 	}
 	var shortResp map[string]any
 	_ = json.Unmarshal(rec.Body.Bytes(), &shortResp)
-	if shortResp["code"] != httpx.CodeBadRequest || shortResp["error"] != "新密码长度至少 8 位" {
+	if shortResp["code"] != httpx.CodeBadRequest || shortResp["error"] != "the new password must be at least 8 characters" {
 		t.Fatalf("unexpected short password response: %+v", shortResp)
 	}
 
@@ -483,7 +483,7 @@ func TestHandlePasswordRateLimitMinLengthAndSessionRevocation(t *testing.T) {
 	auditDeps := Deps{
 		SiteConfig: func() *config.SiteConfig { return testSiteConfig() },
 		RecordAudit: func(category, level, summary string, fields map[string]string) {
-			if category == "security" && strings.Contains(summary, "已修改管理密码") {
+			if category == "security" && strings.Contains(summary, "admin password was changed") {
 				audited = true
 			}
 		},

@@ -41,6 +41,10 @@ func (h nikkiRoutes) handleNikkiAction(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
+	if splitGateway() {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: the proxy core (Nikki/Mihomo) is not deployed on the app host")
+		return
+	}
 	var body struct {
 		Action string `json:"action"`
 	}
@@ -55,7 +59,7 @@ func (h nikkiRoutes) handleNikkiAction(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !a.confirmed(r, "nikki-op", body.Action) {
-		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "需要二次确认")
+		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "re-confirmation required")
 		return
 	}
 	a.ops.nikkiMu.Lock()
@@ -85,13 +89,13 @@ func (h nikkiRoutes) setNikkiUCIEnabled(ctx context.Context, w http.ResponseWrit
 	uCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	if err := nikkiExecRun(uCtx, "uci", "set", "nikki.config.enabled="+val); err != nil {
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "写入 Nikki 开关配置失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to write the Nikki switch configuration")
 		return false
 	}
 	cCtx, cCancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cCancel()
 	if err := nikkiExecRun(cCtx, "uci", "commit", "nikki"); err != nil {
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "提交 Nikki 开关配置失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to commit the Nikki switch configuration")
 		return false
 	}
 	return true
@@ -103,13 +107,13 @@ func (h nikkiRoutes) runNikkiInitAction(ctx context.Context, w http.ResponseWrit
 	if action == "stop" {
 		level = "warn"
 	}
-	h.a.recordAudit("operation", level, "Nikki 执行操作: "+action, map[string]string{
+	h.a.recordAudit("operation", level, "Nikki operation: "+action, map[string]string{
 		"action": action,
 		"ok":     fmt.Sprintf("%t", err == nil),
 		"client": requestClientIP(r),
 	})
 	if err != nil {
-		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Nikki 操作执行失败", "output": string(out)})
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Nikki operation failed", "output": string(out)})
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "output": string(out)})
@@ -125,24 +129,24 @@ func (h nikkiRoutes) handleNikkiSubscriptionUpdate(ctx context.Context, w http.R
 		(opsBridge{a}).refreshMihomoMeta(true)
 		a.publishTelemetryOnce()
 		if updated == 0 && failed > 0 {
-			a.recordAudit("operation", "warn", "Nikki 远端节点池更新失败", map[string]string{"action": action, "client": requestClientIP(r)})
-			writeJSONStatus(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "远端节点池更新失败"})
+			a.recordAudit("operation", "warn", "Nikki remote node pool update failed", map[string]string{"action": action, "client": requestClientIP(r)})
+			writeJSONStatus(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "remote node pool update failed"})
 			return
 		}
-		a.recordAudit("operation", "notice", fmt.Sprintf("Nikki 热更新 %d 个远端节点池", updated), map[string]string{"action": action, "client": requestClientIP(r)})
-		writeJSON(w, map[string]any{"ok": true, "output": fmt.Sprintf("已无感热更新 %d 个远端节点池", updated)})
+		a.recordAudit("operation", "notice", fmt.Sprintf("Nikki hot-updated %d remote node pool(s)", updated), map[string]string{"action": action, "client": requestClientIP(r)})
+		writeJSON(w, map[string]any{"ok": true, "output": fmt.Sprintf("seamlessly hot-updated %d remote node pool(s)", updated)})
 		return
 	}
 	out, err := nikkiExecCombined(ctx, "/etc/init.d/nikki", "update_subscription", "main")
 	if err != nil {
-		a.recordAudit("operation", "warn", "Nikki 订阅更新失败", map[string]string{"action": action, "client": requestClientIP(r)})
-		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"ok": false, "output": string(out), "error": "Nikki 订阅更新失败"})
+		a.recordAudit("operation", "warn", "Nikki subscription update failed", map[string]string{"action": action, "client": requestClientIP(r)})
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"ok": false, "output": string(out), "error": "Nikki subscription update failed"})
 		return
 	}
 	out2, err2 := nikkiExecCombined(ctx, "/etc/init.d/nikki", "restart")
-	a.recordAudit("operation", "notice", "Nikki 订阅更新并重启", map[string]string{"action": action, "ok": fmt.Sprintf("%t", err2 == nil), "client": requestClientIP(r)})
+	a.recordAudit("operation", "notice", "Nikki subscription update and restart", map[string]string{"action": action, "ok": fmt.Sprintf("%t", err2 == nil), "client": requestClientIP(r)})
 	if err2 != nil {
-		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Nikki 重启失败", "output": string(out) + "\n" + string(out2)})
+		writeJSONStatus(w, http.StatusInternalServerError, map[string]any{"ok": false, "error": "Nikki restart failed", "output": string(out) + "\n" + string(out2)})
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "output": string(out) + "\n" + string(out2)})
@@ -197,6 +201,10 @@ func (h nikkiRoutes) handleNikkiRules(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
+	if splitGateway() {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: the proxy core (Nikki/Mihomo) is not deployed on the app host")
+		return
+	}
 	h.handleNikkiRulesPost(w, r)
 }
 
@@ -206,7 +214,7 @@ func (h nikkiRoutes) handleNikkiRulesGet(w http.ResponseWriter) {
 	h.a.ops.nikkiMu.Unlock()
 	if err != nil {
 		log.Printf("nikki: read custom rules failed: %v", err)
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "读取 Nikki 自定义规则失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to read Nikki custom rules")
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "rules": rules, "version": ver})
@@ -233,18 +241,18 @@ func (h nikkiRoutes) handleNikkiRulesPost(w http.ResponseWriter, r *http.Request
 	markerPath := (opsBridge{a}).nikkiPendingRollbackPath()
 	// Never overwrite an unrecovered rollback backup from a previously failed transaction.
 	if _, statErr := os.Stat(markerPath); statErr == nil {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeRollbackPending, "存在未恢复的 Nikki 回滚备份标记，请先排查 /etc/nikki/mixin.yaml 后再保存")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeRollbackPending, "an unrestored Nikki rollback backup marker exists, please inspect /etc/nikki/mixin.yaml before saving")
 		return
 	} else if !os.IsNotExist(statErr) {
 		log.Printf("nikki: stat rollback marker failed: %v", statErr)
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "检查回滚标记失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to check the rollback marker")
 		return
 	}
 
 	curRaw, err := safeops.Read("/etc/nikki/mixin.yaml", safeops.MaxConfig)
 	if err != nil {
 		log.Printf("nikki: read mixin failed: %v", err)
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "无法读取 Nikki 配置")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "cannot read the Nikki configuration")
 		return
 	}
 	next, err := renderNikkiRules(curRaw, body.Rules, body.Version)
@@ -254,19 +262,19 @@ func (h nikkiRoutes) handleNikkiRulesPost(w http.ResponseWriter, r *http.Request
 			writeJSONStatus(w, http.StatusConflict, map[string]any{
 				"ok":      false,
 				"code":    httpx.CodeConflict,
-				"error":   "CONFLICT: 规则已被其他窗口修改，请刷新后重试",
+				"error":   "CONFLICT: the rule was modified in another window, please refresh and retry",
 				"rules":   rules,
 				"version": ver,
 			})
 		} else {
-			msg := "规则格式无效"
+			msg := "invalid rule format"
 			switch {
 			case strings.Contains(err.Error(), "missing required rules version"):
-				msg = "缺少规则版本信息，请先刷新规则后重试"
+				msg = "missing rule version information, please refresh the rules and retry"
 			case strings.Contains(err.Error(), "control characters"):
-				msg = "规则包含非法控制字符"
+				msg = "the rule contains illegal control characters"
 			case strings.Contains(err.Error(), "invalid rule format"):
-				msg = "规则格式无效，需为 TYPE,VALUE,POLICY 格式"
+				msg = "invalid rule format, expected TYPE,VALUE,POLICY"
 			default:
 				log.Printf("nikki: render rules failed: %v", err)
 			}
@@ -274,7 +282,7 @@ func (h nikkiRoutes) handleNikkiRulesPost(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
-	a.recordAudit("operation", "notice", fmt.Sprintf("提交 Nikki 自定义规则变更 (%d 条)", len(body.Rules)), map[string]string{
+	a.recordAudit("operation", "notice", fmt.Sprintf("commit Nikki custom rule changes (%d entries)", len(body.Rules)), map[string]string{
 		"rules":  fmt.Sprintf("%d", len(body.Rules)),
 		"client": requestClientIP(r),
 	})

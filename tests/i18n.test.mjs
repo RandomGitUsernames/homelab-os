@@ -28,7 +28,6 @@ const DATA_LITERALS = {
   "src/data/ouiDatabase.ts": /./,
   "src/features/proxy/ProxyHelpers.ts": /^直连$/,
   "src/features/policy/zoneRuleText.ts": /^限制$/,
-  "src/features/settings/LanguageSetting.tsx": /^中文$/,
 };
 
 test("I18N01: UI text goes through tr() and has an English version", () => {
@@ -102,7 +101,9 @@ test("I18N04: outgoing notices have an English label", () => {
     const code = readFileSync(join(root, file), "utf8");
     for (const [line] of code.matchAll(/^.*(?:\.[pP]ublish\(|\b(?:label|title) :?= ").*$/gm)) for (const [, text] of line.matchAll(/"([^"]*[\u4e00-\u9fff][^"]*)"/g)) labels.add(text);
   }
-  assert.ok(labels.size >= 11, "publishers found");
+  // The English-only sweep translated publisher labels at the source, so no
+  // Chinese label may remain; the table stays for legacy zh notices in history.
+  assert.ok(table.split('":').length - 1 >= 11, "noticeEnglish table intact");
   assert.deepEqual([...labels].filter((text) => !table.includes(`"${text}":`)), []);
 });
 
@@ -192,7 +193,7 @@ test("I18N07: user data equal to a dictionary text is never translated", () => i
   assert.equal(trServer("目标文件已存在: 密码错误 (冲突于 密码错误)"), "Target already exists: 密码错误 (conflicts with 密码错误)");
   assert.equal(trServer("密码错误 探测失败，切至 有线直连"), "密码错误 failed its probe. Switched to 有线直连.");
   assert.equal(trServer("连入 密码错误"), "Joined 密码错误");
-  assert.equal(trServer("连入 有线直连 (ETH)"), "Joined Wired (ETH)");
+  assert.equal(trServer("连入 有线直连 (ETH)"), "Joined Wired (Ethernet)");
   assert.deepEqual(Object.keys(NESTED).filter((template) => !Object.hasOwn(SERVER_EN, template)), []);
 }));
 

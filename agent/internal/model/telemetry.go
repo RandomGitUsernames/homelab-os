@@ -140,6 +140,7 @@ type SystemTelemetry struct {
 
 type PortTelemetry struct {
 	ID         string   `json:"id"`
+	Role       string   `json:"role,omitempty"` // "wan" for the uplink port, "lan" otherwise
 	Status     string   `json:"status"`
 	SpeedMbps  *int     `json:"speedMbps"`
 	Duplex     string   `json:"duplex"`
@@ -315,6 +316,7 @@ type APNodeTelemetry struct {
 	Channel24g        string `json:"channel24g,omitempty"`
 	Clients5g         int    `json:"clients5g"`
 	Clients24g        int    `json:"clients24g"`
+	Clients6g         int    `json:"clients6g"`
 	ClientsIot        int    `json:"clientsIot"`
 	ClientsWired      int    `json:"clientsWired"`
 	Online            bool   `json:"online"`

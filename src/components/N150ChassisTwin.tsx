@@ -12,7 +12,7 @@ import {
 } from "./v5/KubaiIcons";
 import type { EthernetPort, HardwareIOTelemetry, NetworkSnapshot } from "../types/network";
 import { FanControlCard } from "./FanControlCard";
-import { N150Chassis, frontKeys, rearKeys, type Perspective } from "./N150Chassis";
+import { N150Chassis, chassisPortSlots, frontKeys, rearKeys, type Perspective } from "./N150Chassis";
 import {
   ExplodedInspector,
   N150ExplodedView,
@@ -65,18 +65,20 @@ function RearPorts({ ports, active, select, downstream }: {
   select: (id: string) => void;
   downstream?: Record<string, NetworkSnapshot["clients"]>;
 }) {
+  const slotPorts = chassisPortSlots(ports);
   return (
     <div className="bk-ports" role="group" aria-label={tr("以太网端口")}>
-      {rearKeys.slice(1).map(id => {
-        const port = ports.find(p => p.id === id);
+      {rearKeys.slice(1).map((id, index) => {
+        const port = slotPorts[index];
+        const portId = port?.id ?? id;
         const up = isUp(port);
         const link = up ? speed(port?.speedMbps) : port ? tr("未连接") : "—";
         const measured = up && port?.ratesValid && port.rxMbps != null && port.txMbps != null;
-        const devices = (up && downstream?.[id]) || [];
+        const devices = (up && downstream?.[portId]) || [];
         return (
           <button type="button" key={id} data-load={portLoad(port)} data-speed={port?.speedMbps} data-link={up ? "up" : port ? "down" : "unknown"}
             aria-pressed={id === active} onClick={() => select(id)}>
-            <strong>{id}</strong>
+            <strong>{portId.toUpperCase()}</strong>
             <PortSocket />
             <span className="bk-negotiated">{link}</span>
             {measured ? (
@@ -112,7 +114,11 @@ export function PortInspector({
   const [at, setAt] = useState<number>();
   const [drawer, setDrawer] = useState<"none" | "history" | "clients">("none");
   const selected = frames.find((f) => f.at === at);
-  const history = (selected ?? frames.at(-1))?.ports.find((port) => port.id === id);
+  const framePorts = (selected ?? frames.at(-1))?.ports ?? [];
+  const frameRearIndex = rearKeys.slice(1).indexOf(id);
+  const history = frameRearIndex >= 0
+    ? chassisPortSlots(framePorts)[frameRearIndex]
+    : framePorts.find((port) => port.id === id);
   const duplex = p?.duplex === "Full" ? tr("全双工") : p?.duplex === "Half" ? tr("半双工") : "";
   const link = isUp(p) ? [speed(p?.speedMbps), duplex].filter(Boolean).join(" / ") : tr("链路断开");
   const hasClients = clients.length > 0 && isUp(p);
@@ -122,7 +128,7 @@ export function PortInspector({
         <strong>{p?.label ?? id}</strong>
         {p && (
           <>
-            <span className="bk-wide">{id === "ETH0" ? tr("PPPoE 上联") : p.vlanLabel}</span>
+            <span className="bk-wide">{p.role === "WAN1" ? tr("PPPoE 上联") : p.vlanLabel}</span>
             <span className="bk-wide" title={isUp(p) ? [p.speedMbps + " Mbps", p.duplex].filter(Boolean).join(" / ") : undefined}>{link}</span>
             <span className="bk-wide">CRC {p.crcErrors}</span>
           </>
@@ -179,7 +185,7 @@ export function PortInspector({
               />
             )}
             <div className="bk-detail">
-              {new Date((selected ?? frames[frames.length - 1]).at).toLocaleTimeString("zh-CN", { hour12: false })}
+              {new Date((selected ?? frames[frames.length - 1]).at).toLocaleTimeString("en-US", { hour12: false })}
               <span>{speed(history?.speedMbps)}</span>
               <Rates port={history} />{isUp(history) && history?.ratesValid && " Mbps"}
               <span>CRC {history?.crcErrors ?? "—"}</span>
@@ -350,7 +356,9 @@ export function N150ChassisTwin({ snap, feed }: { snap: NetworkSnapshot; feed: "
       prev.at(-1)?.at === sampledAt ? prev : [...prev.slice(-119), { at: sampledAt, ports: snap.ports }],
     );
   }, [sampledAt, snap.ports, status]);
-  const active = ports.find((p) => p.id === rear);
+  const slotPorts = chassisPortSlots(ports);
+  const rearIndex = rearKeys.slice(1).indexOf(rear);
+  const active = rearIndex >= 0 ? slotPorts[rearIndex] : ports.find((p) => p.id === rear);
   const downstream = useMemo(() => {
     if (!io?.lanPorts) return undefined;
     const out: Record<string, NetworkSnapshot["clients"]> = {};

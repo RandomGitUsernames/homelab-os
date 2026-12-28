@@ -229,7 +229,7 @@ func (c *ControlPlane) errorLocked() string {
 	case c.kernel == KernelUnknown:
 		return ErrKernel.Error()
 	case c.kernel == KernelOpen && len(c.St.Entries)+len(c.St.Guard) > 0:
-		return "内核规则未加载，设备未受限"
+		return "kernel rules not loaded, the device is not restricted"
 	case c.loadErr != "":
 		return c.loadErr
 	}
@@ -302,12 +302,12 @@ func (c *ControlPlane) failed(ctx context.Context, prev Persist, detail string) 
 	c.settle(prev, state)
 	switch state {
 	case KernelSynced:
-		return errors.New("规则加载失败，原有状态未变: " + detail)
+		return errors.New("rule loading failed, the previous state is unchanged: " + detail)
 	case KernelOpen:
-		c.recordAudit("operation", "critical", "设备限制规则加载失败，已放行全部设备", nil)
-		return errors.New("规则加载失败，已放行全部设备: " + detail)
+		c.recordAudit("operation", "critical", "device restriction rule loading failed, all devices were allowed", nil)
+		return errors.New("rule loading failed, all devices were allowed: " + detail)
 	}
-	c.recordAudit("operation", "critical", "设备限制规则加载失败，内核状态未知", nil)
+	c.recordAudit("operation", "critical", "device restriction rule loading failed, kernel state unknown", nil)
 	return ErrKernel
 }
 
@@ -416,7 +416,7 @@ func RescueClear(w http.ResponseWriter, r *http.Request, rescueHost string) {
 	}
 	c := rescueCtl.Load()
 	if c == nil {
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, rescueText(prefersEnglish(r), "管控未运行"))
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, rescueText(prefersEnglish(r), "control is not running"))
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Second)
@@ -430,19 +430,19 @@ func RescueClear(w http.ResponseWriter, r *http.Request, rescueHost string) {
 	case !saved:
 		status = "unsaved"
 	}
-	c.recordAudit("operation", level, "救援入口清空全部设备限制", map[string]string{"client": httpx.ClientIP(r), "status": status})
+	c.recordAudit("operation", level, "the rescue entrance clears all device restrictions", map[string]string{"client": httpx.ClientIP(r), "status": status})
 	releasePending := c.deps.Policy6 != nil && c.deps.Policy6().ReleasePending
 	switch {
 	case errors.Is(err, ErrBusy):
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeBusy, rescueText(prefersEnglish(r), "正在处理另一项变更，请重试"))
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeBusy, rescueText(prefersEnglish(r), "another change is being processed, please retry"))
 	case errors.Is(err, ErrGuardLost) && !saved:
-		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, rescueText(prefersEnglish(r), "限制已全部解除，管理入口保护未能保留；"+UnsavedLift))
+		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, rescueText(prefersEnglish(r), "all restrictions were lifted, but management-entrance protection could not be kept; "+UnsavedLift))
 	case errors.Is(err, ErrGuardLost):
-		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, rescueText(prefersEnglish(r), "限制已全部解除，管理入口保护未能保留"))
+		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, rescueText(prefersEnglish(r), "all restrictions were lifted, but management-entrance protection could not be kept"))
 	case releasePending:
 		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, rescueText(prefersEnglish(r), UnsavedLift))
 	case err != nil:
-		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, rescueText(prefersEnglish(r), "未能确认限制已解除，请返回重试"))
+		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, rescueText(prefersEnglish(r), "could not confirm the restriction was lifted, please go back and retry"))
 	default:
 		http.Redirect(w, r, "/", http.StatusSeeOther)
 	}

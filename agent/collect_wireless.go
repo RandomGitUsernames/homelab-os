@@ -2,7 +2,7 @@ package main
 
 import (
 	"context"
-	"encoding/json"
+	"fmt"
 	"homelab-agent/internal/config"
 	"homelab-agent/internal/sysx"
 	"os"
@@ -10,10 +10,16 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
-// apSSHKeyPath is empty when site.json names no key, which turns AP polling off.
+// Wireless collection uses standard OpenWrt tooling only: `iwinfo <if> info`,
+// `iw dev <if> station dump` and `iw dev <if> scan dump`. Every AP node runs
+// either locally (app-host radios) or over SSH on the node itself; the gateway
+// node's radios additionally ride along in the shared fast remote snapshot.
+
+// apSSHKeyPath is empty when site.json names no key for the primary AP.
 func apSSHKeyPath() string {
 	if ap, ok := activeSite().PrimaryAP(); ok {
 		return ap.SSHKeyPath
@@ -32,39 +38,95 @@ func apSSHStateDir() string {
 	return dir
 }
 
-func apSSHArgs(script string, connectTimeoutSec int) []string {
+func nodeSSHTarget(node config.APNode) string {
+	host := strings.TrimSpace(node.SSHHost)
+	if host == "" {
+		host = strings.TrimSpace(node.IP)
+	}
+	user := strings.TrimSpace(node.SSHUser)
+	if user == "" {
+		user = "root"
+	}
+	return user + "@" + host
+}
+
+func nodeSSHKey(node config.APNode, site *config.SiteConfig) string {
+	if k := strings.TrimSpace(node.SSHKeyPath); k != "" {
+		return k
+	}
+	if site != nil && site.RemoteGatewayEnabled() {
+		return site.GatewaySSHKey()
+	}
+	return ""
+}
+
+// nodeSSHArgs builds a dropbear-compatible SSH argument list; the script is the
+// remote command string. Unknown options are ignored with a warning by dropbear.
+func nodeSSHArgs(node config.APNode, site *config.SiteConfig, script string, connectTimeoutSec int) []string {
 	if connectTimeoutSec <= 0 {
 		connectTimeoutSec = 2
 	}
 	sshDir := apSSHStateDir()
 	knownHosts := filepath.Join(sshDir, "known_hosts")
-	controlPath := filepath.Join(sshDir, "ctrl-%C")
-	target := activeSite().PrimaryAPSSHTarget()
 	return []string{
-		"-o", "ControlMaster=auto",
-		"-o", "ControlPersist=300",
-		"-o", "ControlPath=" + controlPath,
-		"-o", "ServerAliveInterval=15",
-		"-o", "ServerAliveCountMax=2",
 		"-o", "BatchMode=yes",
-		"-o", "StrictHostKeyChecking=accept-new",
+		"-o", "StrictHostKeyChecking=yes",
 		"-o", "UserKnownHostsFile=" + knownHosts,
 		"-o", "ConnectTimeout=" + strconv.Itoa(connectTimeoutSec),
-		"-o", "HostKeyAlgorithms=ssh-rsa",
-		"-o", "PubkeyAcceptedAlgorithms=+ssh-rsa",
-		"-o", "KexAlgorithms=curve25519-sha256@libssh.org",
-		"-o", "Ciphers=chacha20-poly1305@openssh.com,aes128-ctr",
-		"-i", apSSHKeyPath(),
-		target,
+		"-i", nodeSSHKey(node, site),
+		nodeSSHTarget(node),
 		script,
 	}
 }
 
 func primaryAPArgs(script string) []string {
-	return apSSHArgs(script, 2)
+	site := activeSite()
+	ap, _ := site.PrimaryAP()
+	return nodeSSHArgs(ap, site, script, 2)
 }
 
-var reTrafficdAssoc = regexp.MustCompile(`^([0-9A-Fa-f]{2}(?::[0-9A-Fa-f]{2}){5})\s+\S+\s+\S+\s+(-?\d+)\s*dBm\s+(-?\d+)\s*dBm\s+(\d+)\s+(\d+)M(?:\s+\d+){4}\s+(\d+)M`)
+// runNodeScript executes a shell script on an AP node: locally for the app host,
+// over SSH for remote nodes.
+func runNodeScript(parent context.Context, node config.APNode, script string, timeout time.Duration) ([]byte, error) {
+	site := activeSite()
+	if isLocalAPNode(node) {
+		cctx, cancel := context.WithTimeout(parent, timeout)
+		defer cancel()
+		// The script rides stdin (`sh -s`) so no shell option concatenation appears.
+		cmd := sysx.Command(cctx, "/bin/sh", "-s")
+		cmd.Stdin = strings.NewReader(script)
+		return cmd.Output()
+	}
+	key := nodeSSHKey(node, site)
+	if key == "" {
+		return nil, fmt.Errorf("ap node %q has no ssh key configured", node.ID)
+	}
+	if _, err := os.Stat(key); err != nil {
+		return nil, err
+	}
+	sec := int(timeout.Seconds())
+	cctx, cancel := context.WithTimeout(parent, timeout+2*time.Second)
+	defer cancel()
+	return sysx.Command(cctx, "/usr/bin/ssh", nodeSSHArgs(node, site, script, sec)...).Output()
+}
+
+// nodeForIface finds the AP node that owns a radio interface name.
+func nodeForIface(site *config.SiteConfig, ifname string) (config.APNode, bool) {
+	if site == nil {
+		return config.APNode{}, false
+	}
+	for _, node := range site.APNodes {
+		for _, r := range node.Radios {
+			if strings.TrimSpace(r.Ifname) == ifname {
+				return node, true
+			}
+			if p := strings.TrimSpace(r.IfnamePrefix); p != "" && strings.HasPrefix(ifname, p) {
+				return node, true
+			}
+		}
+	}
+	return config.APNode{}, false
+}
 
 func classifyAPIfname(site *config.SiteConfig, ifname string) (uplink, band, ssid string) {
 	if u, b, s, matched := site.ClassifyRadioIface(ifname); matched {
@@ -86,166 +148,6 @@ func classifyAPIfname(site *config.SiteConfig, ifname string) (uplink, band, ssi
 	}
 }
 
-func parseTrafficdPayload(site *config.SiteConfig, trafficPart string) (map[string]apClientInfo, bool) {
-	res := make(map[string]apClientInfo)
-	var rawMap map[string]json.RawMessage
-	if json.Unmarshal([]byte(trafficPart), &rawMap) != nil {
-		return res, false
-	}
-	type trafficdEntry struct {
-		Hostname    string `json:"hostname"`
-		Ifname      string `json:"ifname"`
-		Assoc       int    `json:"assoc"`
-		OnlineTimer int64  `json:"online_timer"`
-		IPList      []struct {
-			IP          string  `json:"ip"`
-			AgeingTimer int64   `json:"ageing_timer"`
-			RxBytes     float64 `json:"rx_bytes"`
-			TxBytes     float64 `json:"tx_bytes"`
-			RxRate      float64 `json:"rx_rate"`
-			TxRate      float64 `json:"tx_rate"`
-		} `json:"ip_list"`
-	}
-	for rawMAC, rawVal := range rawMap {
-		var info trafficdEntry
-		if json.Unmarshal(rawVal, &info) != nil {
-			continue
-		}
-		mac := strings.ToUpper(strings.TrimSpace(rawMAC))
-		var rxB, txB, rxR, txR float64
-		for _, ip := range info.IPList {
-			rxB += ip.RxBytes
-			txB += ip.TxBytes
-			rxR += ip.RxRate
-			txR += ip.TxRate
-		}
-		uplink, band, ssid := classifyAPIfname(site, info.Ifname)
-		res[mac] = apClientInfo{
-			Ifname:     info.Ifname,
-			UplinkNode: uplink,
-			Band:       band,
-			SSID:       ssid,
-			Hostname:   info.Hostname,
-			Online:     info.Assoc == 1,
-			UptimeSec:  info.OnlineTimer,
-			RxMbps:     round4(rxR * 8.0 / 1e6),
-			TxMbps:     round4(txR * 8.0 / 1e6),
-			TotalRxGB:  round2(rxB / (1024 * 1024 * 1024)),
-			TotalTxGB:  round2(txB / (1024 * 1024 * 1024)),
-		}
-	}
-	return res, true
-}
-
-// mergeIWAssocList merges live per-station RSSI, SNR, PHY link speed, and any idle stations missed by Xiaomi trafficd.
-func mergeIWAssocList(site *config.SiteConfig, res map[string]apClientInfo, assocPart string) {
-	if assocPart == "" {
-		return
-	}
-	curIf := ""
-	for _, line := range strings.Split(assocPart, "\n") {
-		trim := strings.TrimSpace(line)
-		if strings.HasPrefix(trim, "===IF:") && strings.HasSuffix(trim, "===") {
-			curIf = strings.TrimSuffix(strings.TrimPrefix(trim, "===IF:"), "===")
-			continue
-		}
-		m := reTrafficdAssoc.FindStringSubmatch(trim)
-		if len(m) < 7 {
-			continue
-		}
-		mac := strings.ToUpper(m[1])
-		rssi, _ := strconv.Atoi(m[2])
-		snr, _ := strconv.Atoi(m[4])
-		rxPhy, _ := strconv.Atoi(m[5])
-		txPhy, _ := strconv.Atoi(m[6])
-		phy := max(rxPhy, txPhy)
-
-		// Map configured mesh backhaul radio MACs onto the mesh AP LAN MAC.
-		uplink, band, ssid := classifyAPIfname(site, curIf)
-		if curIf == "wl5" {
-			meshAP, matched := site.ResolveMeshBackhaulAP(mac)
-			if !matched || meshAP.MAC == "" {
-				continue
-			}
-			mac = meshAP.MAC
-			if meshAP.UplinkNode != "" {
-				uplink = meshAP.UplinkNode
-			}
-			if meshAP.UplinkBand != "" {
-				band = meshAP.UplinkBand
-			}
-			if meshAP.UplinkSSID != "" {
-				ssid = meshAP.UplinkSSID
-			} else {
-				ssid = "5G Mesh 回程"
-			}
-		}
-		if existing, ok := res[mac]; ok {
-			existing.SignalDbm = rssi
-			existing.SNR = snr
-			if phy > 0 {
-				existing.LinkSpeedMbps = phy
-			}
-			existing.Online = true
-			if existing.Band == "wired" || existing.Ifname == "" {
-				existing.Ifname = curIf
-				existing.UplinkNode = uplink
-				existing.Band = band
-				existing.SSID = ssid
-			}
-			res[mac] = existing
-		} else {
-			res[mac] = apClientInfo{
-				Ifname:        curIf,
-				UplinkNode:    uplink,
-				Band:          band,
-				SSID:          ssid,
-				Online:        true,
-				SignalDbm:     rssi,
-				SNR:           snr,
-				LinkSpeedMbps: phy,
-			}
-		}
-	}
-}
-
-func fetchXiaomiAPTrafficd(parent context.Context) (map[string]apClientInfo, bool) {
-	site := activeSite()
-	if site.PrimaryAPSSHTarget() == "" {
-		return make(map[string]apClientInfo), false
-	}
-	if _, err := os.Stat(apSSHKeyPath()); err != nil {
-		return make(map[string]apClientInfo), false
-	}
-	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
-	defer cancel()
-	script := `ubus call trafficd hw
-echo "===IWASSOC==="
-for i in wl0 wl1 wl16 wl17 wl5; do
-echo "===IF:$i==="
-iwinfo $i assoclist 2>/dev/null
-done`
-	out, err := sysx.Command(ctx, "/usr/bin/ssh", primaryAPArgs(script)...).Output()
-	if err != nil || len(out) == 0 {
-		return make(map[string]apClientInfo), false
-	}
-
-	rawStr := string(out)
-	trafficPart := rawStr
-	assocPart := ""
-	if idx := strings.Index(rawStr, "===IWASSOC==="); idx != -1 {
-		trafficPart = rawStr[:idx]
-		assocPart = rawStr[idx+len("===IWASSOC==="):]
-	}
-
-	res, ok := parseTrafficdPayload(site, trafficPart)
-	if !ok {
-		return res, false
-	}
-	mergeIWAssocList(site, res, assocPart)
-	return res, true
-}
-
 func isOwnMeshBSSID(mac string) bool {
 	return activeSite().IsOwnRadioBSSID(mac)
 }
@@ -264,25 +166,32 @@ var (
 	reSingleESSID = regexp.MustCompile(`ESSID:\s*"([^"]*)"`)
 )
 
-// fetchXiaomiAPSingleIfaceSample queries ONLY one whitelisted primary AP radio interface
-// over the existing ControlMaster SSH session for fast Walk-Test sampling.
+// fetchXiaomiAPSingleIfaceSample queries ONE radio interface on the node that
+// owns it (locally or over SSH) for fast Walk-Test sampling. Kept name for the
+// floorplan route wiring.
 func fetchXiaomiAPSingleIfaceSample(parent context.Context, ifname, targetMAC string) (apStationSample, bool) {
-	switch ifname {
-	case "wl0", "wl1", "wl16", "wl17":
-	default:
-		return apStationSample{}, false
-	}
 	targetMAC = strings.ToUpper(strings.TrimSpace(targetMAC))
-	if targetMAC == "" || activeSite().PrimaryAPSSHTarget() == "" {
+	site := activeSite()
+	if targetMAC == "" || site == nil {
 		return apStationSample{}, false
 	}
-	if _, err := os.Stat(apSSHKeyPath()); err != nil {
+	node, ok := nodeForIface(site, ifname)
+	if !ok {
 		return apStationSample{}, false
 	}
-	ctx, cancel := context.WithTimeout(parent, 3500*time.Millisecond)
+	if !isLocalAPNode(node) {
+		key := nodeSSHKey(node, site)
+		if key == "" {
+			return apStationSample{}, false
+		}
+		if _, err := os.Stat(key); err != nil {
+			return apStationSample{}, false
+		}
+	}
+	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
 	defer cancel()
 	script := "iwinfo " + ifname + " info 2>/dev/null\necho ===ASSOC===\niwinfo " + ifname + " assoclist 2>/dev/null"
-	out, err := sysx.Command(ctx, "/usr/bin/ssh", primaryAPArgs(script)...).Output()
+	out, err := runNodeScript(ctx, node, script, 8*time.Second)
 	if err != nil || len(out) == 0 {
 		return apStationSample{}, false
 	}
@@ -331,7 +240,7 @@ var (
 	reRadioChan  = regexp.MustCompile(`Channel:\s*(\d+)\s*\(([^)]+)\)`)
 	reRadioTxPwr = regexp.MustCompile(`Tx-Power:\s*(-?\d+)\s*dBm`)
 	reRadioNoise = regexp.MustCompile(`Noise:\s*(-?\d+)\s*dBm`)
-	reRadioRate  = regexp.MustCompile(`Bit Rate:\s*([0-9.]+)\s*MBit/s`)
+	reRadioRate  = regexp.MustCompile(`Bit Rate:\s+([0-9.]+)\s*MBit/s`)
 	reRadioWidth = regexp.MustCompile(`^width:\s*(\d+)\s*MHz$`)
 )
 
@@ -342,7 +251,9 @@ func applyRadioInfoLine(r *RadioTelemetry, trim string) {
 	if m := reRadioChan.FindStringSubmatch(trim); len(m) == 3 {
 		r.Channel, _ = strconv.Atoi(m[1])
 		r.FreqGHz = strings.TrimSpace(m[2])
-		if r.Channel > 14 {
+		if f, err := strconv.ParseFloat(strings.TrimSuffix(r.FreqGHz, " GHz"), 64); err == nil && f >= 5.9 {
+			r.Band = "6 GHz"
+		} else if r.Channel > 14 {
 			r.Band = "5 GHz"
 		} else if r.Channel > 0 {
 			r.Band = "2.4 GHz"
@@ -360,69 +271,6 @@ func applyRadioInfoLine(r *RadioTelemetry, trim string) {
 	if m := reRadioWidth.FindStringSubmatch(trim); len(m) == 2 {
 		r.WidthMHz, _ = strconv.Atoi(m[1])
 	}
-}
-
-func parseXiaomiRadioSections(raw string) ([]string, map[string]*RadioTelemetry, []radioScanEntry, []radioScanEntry) {
-	order := []string{"wl0", "wl1", "wl17"}
-	byIf := make(map[string]*RadioTelemetry, 3)
-	for _, ifn := range order {
-		band := "2.4 GHz"
-		if ifn == "wl0" {
-			band = "5 GHz"
-		}
-		byIf[ifn] = &RadioTelemetry{Iface: ifn, Band: band, StrongestDbm: -100}
-	}
-
-	var scan24, scan5 []radioScanEntry
-	mode := ""
-	curIf := ""
-	for _, line := range strings.Split(raw, "\n") {
-		trim := strings.TrimSpace(line)
-		switch {
-		case strings.HasPrefix(trim, "===IF:") && strings.HasSuffix(trim, "==="):
-			mode = "if"
-			curIf = strings.TrimSuffix(strings.TrimPrefix(trim, "===IF:"), "===")
-			continue
-		case strings.HasPrefix(trim, "===STAS:") && strings.HasSuffix(trim, "==="):
-			mode = "stas"
-			curIf = strings.TrimSuffix(strings.TrimPrefix(trim, "===STAS:"), "===")
-			continue
-		case trim == "===SCAN:24===":
-			mode = "scan24"
-			continue
-		case trim == "===SCAN:5===":
-			mode = "scan5"
-			continue
-		}
-		switch mode {
-		case "if":
-			if r := byIf[curIf]; r != nil {
-				applyRadioInfoLine(r, trim)
-			}
-		case "stas":
-			if r := byIf[curIf]; r != nil {
-				if n, err := strconv.Atoi(trim); err == nil {
-					r.ClientsCount = n
-				}
-			}
-		case "scan24", "scan5":
-			f := strings.Fields(trim)
-			if len(f) >= 3 && !isOwnMeshBSSID(f[0]) {
-				freq, _ := strconv.Atoi(f[1])
-				sigF, _ := strconv.ParseFloat(f[2], 64)
-				sig := int(sigF)
-				if sig == 0 {
-					sig = -100
-				}
-				if mode == "scan24" {
-					scan24 = append(scan24, radioScanEntry{freq: freq, sig: sig})
-				} else {
-					scan5 = append(scan5, radioScanEntry{freq: freq, sig: sig})
-				}
-			}
-		}
-	}
-	return order, byIf, scan24, scan5
 }
 
 func wifiChannelToFreqMHz(ch int) int {
@@ -446,8 +294,14 @@ func finalizeRadioTelemetry(order []string, byIf map[string]*RadioTelemetry, sca
 			continue
 		}
 		targetFreq := wifiChannelToFreqMHz(r.Channel)
+		if r.Band == "6 GHz" {
+			// 6 GHz channel numbers overlap 5 GHz ones; the measured frequency wins.
+			if f, err := strconv.ParseFloat(strings.TrimSuffix(r.FreqGHz, " GHz"), 64); err == nil && f > 0 {
+				targetFreq = int(f * 1000)
+			}
+		}
 		list := scan24
-		if r.Band == "5 GHz" {
+		if r.Band == "5 GHz" || r.Band == "6 GHz" {
 			list = scan5
 		}
 		totalExt := 0
@@ -476,32 +330,433 @@ func finalizeRadioTelemetry(order []string, byIf map[string]*RadioTelemetry, sca
 	return result
 }
 
-func fetchXiaomiAPRadios(parent context.Context) ([]RadioTelemetry, bool) {
-	if activeSite().PrimaryAPSSHTarget() == "" {
-		return nil, false
-	}
-	if _, err := os.Stat(apSSHKeyPath()); err != nil {
-		return nil, false
-	}
-	ctx, cancel := context.WithTimeout(parent, 5*time.Second)
-	defer cancel()
-	script := `for i in wl0 wl1 wl17; do
-echo "===IF:$i==="
-iwinfo $i info 2>/dev/null
-iw dev $i info 2>/dev/null | grep -o 'width: [0-9]* MHz'
-echo "===STAS:$i==="
-iwinfo $i assoclist 2>/dev/null | grep -c dBm
-done
-echo "===SCAN:24==="
-iw dev wl1 scan dump 2>/dev/null | awk '/^BSS / {b=$2; f=0; s=-100} /freq:/ {f=$2} /signal:/ {s=$2; print b, f, s}'
-echo "===SCAN:5==="
-iw dev wl0 scan dump 2>/dev/null | awk '/^BSS / {b=$2; f=0; s=-100} /freq:/ {f=$2} /signal:/ {s=$2; print b, f, s}'`
-	out, err := sysx.Command(ctx, "/usr/bin/ssh", apSSHArgs(script, 3)...).Output()
-	if err != nil || len(out) == 0 {
-		return nil, false
-	}
+// ---------------------------------------------------------------- station dumps
 
-	order, byIf, scan24, scan5 := parseXiaomiRadioSections(string(out))
+var (
+	reStationHead    = regexp.MustCompile(`^Station\s+([0-9A-Fa-f:]{17})`)
+	reStationRxBytes = regexp.MustCompile(`rx bytes:\s+(\d+)`)
+	reStationTxBytes = regexp.MustCompile(`tx bytes:\s+(\d+)`)
+	reStationConn    = regexp.MustCompile(`connected time:\s+(\d+)`)
+	reStationSignal  = regexp.MustCompile(`signal:\s+(-?\d+)`)
+	reStationBitrate = regexp.MustCompile(`tx bitrate:\s+([0-9.]+)\s*MBit/s`)
+)
+
+func parseStationDumpBlocks(text string) []remoteStation {
+	var out []remoteStation
+	var cur *remoteStation
+	for _, line := range strings.Split(text, "\n") {
+		trim := strings.TrimSpace(line)
+		if m := reStationHead.FindStringSubmatch(trim); m != nil {
+			if cur != nil {
+				out = append(out, *cur)
+			}
+			cur = &remoteStation{mac: strings.ToUpper(m[1])}
+			continue
+		}
+		if cur == nil {
+			continue
+		}
+		if m := reStationRxBytes.FindStringSubmatch(trim); m != nil {
+			cur.rxB, _ = strconv.ParseUint(m[1], 10, 64)
+		} else if m := reStationTxBytes.FindStringSubmatch(trim); m != nil {
+			cur.txB, _ = strconv.ParseUint(m[1], 10, 64)
+		} else if m := reStationConn.FindStringSubmatch(trim); m != nil {
+			cur.connectedSec, _ = strconv.ParseInt(m[1], 10, 64)
+		} else if m := reStationSignal.FindStringSubmatch(trim); m != nil {
+			cur.signalDbm, _ = strconv.Atoi(m[1])
+		} else if m := reStationBitrate.FindStringSubmatch(trim); m != nil {
+			cur.linkMbps, _ = strconv.ParseFloat(m[1], 64)
+		}
+	}
+	if cur != nil {
+		out = append(out, *cur)
+	}
+	return out
+}
+
+// parseStationSections splits `===STA:<if>===`-marked station dumps per interface.
+func parseStationSections(raw string) map[string][]remoteStation {
+	out := map[string][]remoteStation{}
+	cur := ""
+	var body strings.Builder
+	flush := func() {
+		if cur != "" {
+			if sts := parseStationDumpBlocks(body.String()); sts != nil {
+				out[cur] = sts
+			}
+		}
+		body.Reset()
+	}
+	for _, line := range strings.Split(raw, "\n") {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "===STA:") && strings.HasSuffix(trim, "===") {
+			flush()
+			cur = strings.TrimSuffix(strings.TrimPrefix(trim, "===STA:"), "===")
+			continue
+		}
+		if cur != "" {
+			body.WriteString(line)
+			body.WriteByte('\n')
+		}
+	}
+	flush()
+	return out
+}
+
+func stationScript(ifaces []string) string {
+	var b strings.Builder
+	b.WriteString("for i in")
+	for _, i := range ifaces {
+		b.WriteString(" ")
+		b.WriteString(i)
+	}
+	// busybox ash rejects `for i in a b c do`; the interface list must end
+	// with a semicolon (or newline) before `do`.
+	b.WriteString("; do\n echo \"===STA:$i===\"\n iw dev $i station dump 2>/dev/null\n done\n")
+	return b.String()
+}
+
+func radioInfoScript(ifaces []string) string {
+	var b strings.Builder
+	for _, i := range ifaces {
+		b.WriteString("echo \"===IF:" + i + "===\"\n")
+		b.WriteString("iwinfo " + i + " info 2>/dev/null\n")
+		b.WriteString("echo \"===STAS:" + i + "===\"\n")
+		b.WriteString("iwinfo " + i + " assoclist 2>/dev/null | grep -c dBm\n")
+	}
+	return b.String()
+}
+
+// parseRadioInfoSections splits `===IF:<if>===` info and `===STAS:<if>===` counts.
+func parseRadioInfoSections(raw string, ifaces []string) (map[string]*RadioTelemetry, map[string]int) {
+	byIf := make(map[string]*RadioTelemetry, len(ifaces))
+	stas := make(map[string]int)
+	cur, mode := "", ""
+	for _, line := range strings.Split(raw, "\n") {
+		trim := strings.TrimSpace(line)
+		if strings.HasPrefix(trim, "===IF:") && strings.HasSuffix(trim, "===") {
+			cur = strings.TrimSuffix(strings.TrimPrefix(trim, "===IF:"), "===")
+			mode = "if"
+			if _, ok := byIf[cur]; !ok {
+				byIf[cur] = &RadioTelemetry{Iface: cur}
+			}
+			continue
+		}
+		if strings.HasPrefix(trim, "===STAS:") && strings.HasSuffix(trim, "===") {
+			cur = strings.TrimSuffix(strings.TrimPrefix(trim, "===STAS:"), "===")
+			mode = "stas"
+			continue
+		}
+		switch mode {
+		case "if":
+			if r := byIf[cur]; r != nil {
+				applyRadioInfoLine(r, trim)
+			}
+		case "stas":
+			if n, err := strconv.Atoi(trim); err == nil {
+				stas[cur] = n
+			}
+		}
+	}
+	return byIf, stas
+}
+
+// ---------------------------------------------------------------- client fetch
+
+func mergeStationMap(site *config.SiteConfig, res map[string]apClientInfo, stations map[string][]remoteStation, now time.Time) {
+	for ifn, list := range stations {
+		uplink, band, ssid := classifyAPIfname(site, ifn)
+		for _, st := range list {
+			key := ifn + "|" + st.mac
+			var rxBps, txBps float64
+			stationPrev.mu.Lock()
+			if stationPrev.m == nil {
+				stationPrev.m = make(map[string]remoteStationSample, 64)
+			}
+			if prev, ok := stationPrev.m[key]; ok {
+				dt := now.Sub(prev.ts).Seconds()
+				if dt > 0.5 && st.rxB >= prev.rxB && st.txB >= prev.txB {
+					rxBps = float64(st.rxB-prev.rxB) * 8 / 1e6 / dt
+					txBps = float64(st.txB-prev.txB) * 8 / 1e6 / dt
+				}
+			}
+			stationPrev.m[key] = remoteStationSample{rxB: st.rxB, txB: st.txB, ts: now}
+			if len(stationPrev.m) > 1024 {
+				for k, v := range stationPrev.m {
+					if now.Sub(v.ts) > 10*time.Minute {
+						delete(stationPrev.m, k)
+					}
+				}
+			}
+			stationPrev.mu.Unlock()
+			res[st.mac] = apClientInfo{
+				Ifname:        ifn,
+				UplinkNode:    uplink,
+				Band:          band,
+				SSID:          ssid,
+				Online:        true,
+				UptimeSec:     st.connectedSec,
+				SignalDbm:     st.signalDbm,
+				LinkSpeedMbps: int(st.linkMbps),
+				RxMbps:        round4(rxBps),
+				TxMbps:        round4(txBps),
+				TotalRxGB:     round2(float64(st.rxB) / (1024 * 1024 * 1024)),
+				TotalTxGB:     round2(float64(st.txB) / (1024 * 1024 * 1024)),
+			}
+		}
+	}
+}
+
+func enrichStationsFromLeases(res map[string]apClientInfo) {
+	var b []byte
+	if splitGateway() {
+		if d := remoteFreshFast(30 * time.Second); d != nil && d.leasesOK {
+			b = d.leases
+		}
+	} else {
+		b, _ = os.ReadFile("/tmp/dhcp.leases")
+	}
+	if len(b) == 0 {
+		return
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 {
+			continue
+		}
+		mac := strings.ToUpper(f[1])
+		host := strings.TrimSpace(f[3])
+		if host == "" || host == "*" {
+			continue
+		}
+		if info, ok := res[mac]; ok {
+			info.Hostname = host
+			res[mac] = info
+		}
+	}
+}
+
+// fetchAPClients collects associated-station telemetry from every configured AP
+// node: the gateway node rides the shared remote snapshot when fresh, other
+// remote nodes are queried over SSH, and app-host radios run locally.
+func fetchAPClients(parent context.Context) (map[string]apClientInfo, bool) {
+	site := activeSite()
+	res := make(map[string]apClientInfo)
+	anyOK := false
+	if site == nil {
+		return res, false
+	}
+	now := time.Now()
+	var fast *remoteFastData
+	if site.RemoteGatewayEnabled() {
+		fast = remoteFreshFast(15 * time.Second)
+	}
+	for _, node := range site.APNodes {
+		if len(node.Radios) == 0 {
+			continue
+		}
+		ifaces := nodeRadioIfnames(node)
+		if len(ifaces) == 0 {
+			continue
+		}
+		var stations map[string][]remoteStation
+		switch {
+		case isLocalAPNode(node):
+			out, err := runNodeScript(parent, node, stationScript(ifaces), 6*time.Second)
+			if err != nil {
+				continue
+			}
+			stations = parseStationSections(string(out))
+		case fast != nil && fast.stationsOK && nodeIsGatewayNode(node, site):
+			stations = fast.stations
+		default:
+			out, err := runNodeScript(parent, node, stationScript(ifaces), 8*time.Second)
+			if err != nil {
+				continue
+			}
+			stations = parseStationSections(string(out))
+		}
+		mergeStationMap(site, res, stations, now)
+		anyOK = true
+	}
+	if anyOK && len(res) > 0 {
+		enrichStationsFromLeases(res)
+	}
+	return res, anyOK
+}
+
+// ---------------------------------------------------------------- radio fetch
+
+var localScanCache struct {
+	mu  sync.Mutex
+	at  time.Time
+	s24 []radioScanEntry
+	s5  []radioScanEntry
+}
+
+// localRadioScans runs best-effort neighbour scans on app-host radios at most
+// every 5 minutes so AP operation is barely disturbed.
+func localRadioScans(parent context.Context, node config.APNode) ([]radioScanEntry, []radioScanEntry) {
+	localScanCache.mu.Lock()
+	if !localScanCache.at.IsZero() && time.Since(localScanCache.at) < 5*time.Minute {
+		s24, s5 := localScanCache.s24, localScanCache.s5
+		localScanCache.mu.Unlock()
+		return s24, s5
+	}
+	localScanCache.mu.Unlock()
+	var if24, if5 string
+	for _, radio := range node.Radios {
+		ifn := strings.TrimSpace(radio.Ifname)
+		if ifn == "" {
+			continue
+		}
+		switch strings.ToLower(strings.TrimSpace(radio.Band)) {
+		case "2.4g":
+			if if24 == "" {
+				if24 = ifn
+			}
+		case "5g", "6g":
+			if if5 == "" {
+				if5 = ifn
+			}
+		}
+	}
+	if if24 == "" && if5 == "" {
+		return nil, nil
+	}
+	scanAWK := "awk '/^BSS / {b=$2; f=0; s=-100} /freq:/ {f=$2} /signal:/ {s=$2; print b, f, s}'"
+	var b strings.Builder
+	if if24 != "" {
+		b.WriteString("echo \"===SCAN:24===\"\niw dev " + if24 + " scan dump 2>/dev/null | " + scanAWK + "\n")
+	}
+	if if5 != "" {
+		b.WriteString("echo \"===SCAN:5===\"\niw dev " + if5 + " scan dump 2>/dev/null | " + scanAWK + "\n")
+	}
+	out, err := runNodeScript(parent, node, b.String(), 12*time.Second)
+	localScanCache.mu.Lock()
+	localScanCache.at = time.Now()
+	if err != nil {
+		localScanCache.mu.Unlock()
+		return nil, nil
+	}
+	var s24, s5 []radioScanEntry
+	section := ""
+	for _, line := range strings.Split(string(out), "\n") {
+		trim := strings.TrimSpace(line)
+		if trim == "===SCAN:24===" {
+			section = "24"
+			continue
+		}
+		if trim == "===SCAN:5===" {
+			section = "5"
+			continue
+		}
+		if e, ok := parseScanLine(trim); ok {
+			if section == "24" {
+				s24 = append(s24, e)
+			} else if section == "5" {
+				s5 = append(s5, e)
+			}
+		}
+	}
+	localScanCache.s24, localScanCache.s5 = s24, s5
+	localScanCache.mu.Unlock()
+	return s24, s5
+}
+
+// fetchAPRadios collects radio telemetry for every configured AP node.
+func fetchAPRadios(parent context.Context) ([]RadioTelemetry, bool) {
+	site := activeSite()
+	if site == nil {
+		return nil, false
+	}
+	var order []string
+	byIf := make(map[string]*RadioTelemetry)
+	var scan24, scan5 []radioScanEntry
+	anyOK := false
+	var fast *remoteFastData
+	var misc *remoteMiscData
+	if site.RemoteGatewayEnabled() {
+		fast = remoteFreshFast(15 * time.Second)
+		misc = remoteMiscCached()
+	}
+	for _, node := range site.APNodes {
+		if len(node.Radios) == 0 {
+			continue
+		}
+		ifaces := nodeRadioIfnames(node)
+		if len(ifaces) == 0 {
+			continue
+		}
+		if isLocalAPNode(node) {
+			out, err := runNodeScript(parent, node, radioInfoScript(ifaces), 6*time.Second)
+			if err != nil {
+				continue
+			}
+			byIf2, stas := parseRadioInfoSections(string(out), ifaces)
+			for _, ifn := range ifaces {
+				r := byIf2[ifn]
+				if r == nil {
+					continue
+				}
+				if n, ok := stas[ifn]; ok {
+					r.ClientsCount = n
+				}
+				order = append(order, ifn)
+				byIf[ifn] = r
+			}
+			anyOK = true
+			s24, s5 := localRadioScans(parent, node)
+			scan24 = append(scan24, s24...)
+			scan5 = append(scan5, s5...)
+		} else if fast != nil && nodeIsGatewayNode(node, site) && len(fast.radioInfo) > 0 {
+			for _, radio := range node.Radios {
+				ifn := strings.TrimSpace(radio.Ifname)
+				if ifn == "" {
+					continue
+				}
+				info, ok := fast.radioInfo[ifn]
+				if !ok || strings.TrimSpace(info) == "" {
+					continue
+				}
+				r := &RadioTelemetry{Iface: ifn}
+				for _, line := range strings.Split(info, "\n") {
+					applyRadioInfoLine(r, strings.TrimSpace(line))
+				}
+				if sts, ok := fast.stations[ifn]; ok {
+					r.ClientsCount = len(sts)
+				}
+				order = append(order, ifn)
+				byIf[ifn] = r
+			}
+			anyOK = true
+			if misc != nil {
+				scan24 = append(scan24, misc.scan24...)
+				scan5 = append(scan5, misc.scan5...)
+			}
+		} else {
+			out, err := runNodeScript(parent, node, radioInfoScript(ifaces), 8*time.Second)
+			if err != nil {
+				continue
+			}
+			byIf2, stas := parseRadioInfoSections(string(out), ifaces)
+			for _, ifn := range ifaces {
+				r := byIf2[ifn]
+				if r == nil {
+					continue
+				}
+				if n, ok := stas[ifn]; ok {
+					r.ClientsCount = n
+				}
+				order = append(order, ifn)
+				byIf[ifn] = r
+			}
+			anyOK = true
+		}
+	}
+	if len(order) == 0 || !anyOK {
+		return nil, false
+	}
 	result := finalizeRadioTelemetry(order, byIf, scan24, scan5)
 	if len(result) == 0 {
 		return nil, false
@@ -521,7 +776,7 @@ func (a *Agent) refreshRadios(force bool) ([]RadioTelemetry, string) {
 	}
 	a.wireless.mu.Unlock()
 
-	radios, ok := fetchXiaomiAPRadios(a.life.ctx)
+	radios, ok := fetchAPRadios(a.life.ctx)
 	a.wireless.mu.Lock()
 	a.wireless.radiosChecked = time.Now()
 	var apSnap map[string]apClientInfo

@@ -27,7 +27,7 @@ func (s *policy6State) publishPlan(p devicePlan, err error) {
 		s.retryDevice = true
 		s.runtime = nil
 		s.checkedAt = 0
-		s.deviceError = "网关策略未确认，等待重试"
+		s.deviceError = "the gateway policy is unconfirmed, waiting for retry"
 		if s.releasePending.Load() {
 			s.deviceError = ctlUnsavedLift
 		}
@@ -56,7 +56,7 @@ func (s *policy6State) refreshDevices(parent context.Context) {
 		return
 	}
 	if s.deviceReadFailed && !s.releasePending.Load() {
-		s.publishPlan(devicePlan{}, errors.New("设备策略存储未就绪"))
+		s.publishPlan(devicePlan{}, errors.New("the device policy store is not ready"))
 		return
 	}
 	st := s.snapshot()
@@ -82,20 +82,20 @@ func (s *policy6State) refreshDevices(parent context.Context) {
 }
 
 var (
-	errDeviceCommitRestoreUnknown = errors.New("策略应用和还原未确认，请检查网关")
-	errDeviceCommitRolledBack     = errors.New("策略未生效，已还原原设置")
+	errDeviceCommitRestoreUnknown = errors.New("policy application and restoration unconfirmed, please check the gateway")
+	errDeviceCommitRolledBack     = errors.New("the policy did not take effect, the original setting was restored")
 )
 
 func deviceCommitErrorMessage(err error) string {
 	switch {
 	case errors.Is(err, errCtlDisarmed):
-		return "管控写入尚未开放"
+		return "control writes are not open yet"
 	case errors.Is(err, errDeviceCommitRestoreUnknown):
-		return "策略应用和还原未确认，请检查网关"
+		return "policy application and restoration unconfirmed, please check the gateway"
 	case errors.Is(err, errDeviceCommitRolledBack):
-		return "策略未生效，已还原原设置"
+		return "the policy did not take effect, the original setting was restored"
 	default:
-		return "设备策略更新失败"
+		return "device policy update failed"
 	}
 }
 
@@ -132,7 +132,7 @@ func (s *policy6State) commitDevices(ctx context.Context, old, next DeviceContro
 		s.devStore = next
 		if saveErr := s.saveDevicesLocked(); saveErr != nil {
 			s.devStore = old
-			err = errors.New("策略保存失败")
+			err = errors.New("policy save failed")
 		}
 		s.mu.Unlock()
 	}
@@ -185,7 +185,7 @@ func (h policy6Routes) handleDevicePolicy(w http.ResponseWriter, r *http.Request
 	}
 	defer s.deviceGate.release()
 	if s.deviceReadFailed {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "设备策略文件不可读，未覆盖原记录")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "the device policy file is unreadable, the original record was not overwritten")
 		return
 	}
 	if s.releasePending.Load() {
@@ -210,11 +210,11 @@ func (h policy6Routes) handleDevicePolicy(w http.ResponseWriter, r *http.Request
 		return
 	case "delete":
 		if mac == "" {
-			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效 MAC")
+			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid MAC")
 			return
 		}
 		if v := r.URL.Query().Get("revision"); v != "" && v != fmt.Sprint(old.Devices[mac].UpdatedAt) {
-			writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "设置已变更，请刷新后重试")
+			writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "the setting has changed, please refresh and retry")
 			return
 		}
 		delete(next.Devices, mac)
@@ -228,7 +228,7 @@ func (h policy6Routes) handleDevicePolicy(w http.ResponseWriter, r *http.Request
 			rec = DevicePolicyRecord{MAC: mac, Name: q.Device.Name, Enabled: true}
 		}
 		if len(rec.Name) > 256 {
-			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "设备名过长")
+			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "the device name is too long")
 			return
 		}
 		rec.OverrideUntil = now.Add(30 * time.Minute).Unix()
@@ -248,7 +248,7 @@ func (h policy6Routes) handleDevicePolicy(w http.ResponseWriter, r *http.Request
 	if err := s.commitDevices(ctx, old, next, false); err != nil {
 		log.Printf("handleDevicePolicy commitDevices failed (mac=%s): %v", mac, err)
 		msg := deviceCommitErrorMessage(err)
-		h.deps.RecordAudit("operation", "warn", "设备策略更新失败", map[string]string{"mac": mac, "reason": msg})
+		h.deps.RecordAudit("operation", "warn", "device policy update failed", map[string]string{"mac": mac, "reason": msg})
 		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, msg)
 		return
 	}
@@ -279,14 +279,14 @@ func decodeDevicePolicyRequest(w http.ResponseWriter, r *http.Request) (policyRe
 	switch r.Method {
 	case http.MethodPost:
 		if decodeJSONBody(w, r, &q, 16384) != nil {
-			writeAPIError(w, http.StatusBadRequest, httpx.CodeInvalidJSON, "无效请求")
+			writeAPIError(w, http.StatusBadRequest, httpx.CodeInvalidJSON, "invalid request")
 			return q, false
 		}
 		if q.Action == "" {
 			q.Action = "upsert"
 		}
 		if q.Action != "prepare" && q.Action != "upsert" && q.Action != "override30m" && q.Action != "anti_random_mac" {
-			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效操作")
+			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid operation")
 			return q, false
 		}
 	case http.MethodDelete:
@@ -338,11 +338,11 @@ func (h policy6Routes) handleAntiRandomMAC(w http.ResponseWriter, s *policy6Stat
 	s.mu.Unlock()
 	if err != nil {
 		log.Printf("handleAntiRandomMAC save failed: %v", err)
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "save failed")
 		return
 	}
-	h.deps.RecordAudit("operation", "notice", "更新陌生设备随机地址提醒", nil)
-	writeJSON(w, map[string]any{"ok": true, "antiRandomMac": enabled, "kernelMessage": "提醒设置已更新"})
+	h.deps.RecordAudit("operation", "notice", "update unknown-device random-address reminders", nil)
+	writeJSON(w, map[string]any{"ok": true, "antiRandomMac": enabled, "kernelMessage": "reminder settings updated"})
 }
 
 func (h policy6Routes) applyDevicePolicyUpsert(
@@ -365,7 +365,7 @@ func (h policy6Routes) applyDevicePolicyUpsert(
 			ctlFail(w, err)
 		} else {
 			log.Printf("applyDevicePolicyUpsert validation failed: %v", err)
-			msg := "设备策略参数无效"
+			msg := "invalid device policy parameters"
 			var vErr deviceValidationError
 			if errors.As(err, &vErr) {
 				msg = string(vErr)
@@ -381,7 +381,7 @@ func (h policy6Routes) applyDevicePolicyUpsert(
 	}
 	current := old.Devices[mac]
 	if current.UpdatedAt != d.UpdatedAt {
-		writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "设置已变更，请刷新后重试")
+		writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "the setting has changed, please refresh and retry")
 		return mac, true
 	}
 	d.OverrideUntil = current.OverrideUntil
@@ -417,12 +417,12 @@ func (h policy6Routes) finishDevicePolicyWrite(
 	mac string,
 	saved DevicePolicyRecord,
 ) {
-	msg := "策略已更新"
+	msg := "policy updated"
 	if action == "delete" {
-		msg = "设备策略已清除"
+		msg = "the device policy was cleared"
 	}
 	if action == "override30m" {
-		msg = "设备策略已临时放行 30 分钟"
+		msg = "the device policy was temporarily allowed for 30 minutes"
 		if c := h.deps.Control(); c != nil {
 			c.mu.Lock()
 			paused := false
@@ -435,7 +435,7 @@ func (h policy6Routes) finishDevicePolicyWrite(
 			c.mu.Unlock()
 			if paused {
 				if err := c.emergencyFor(ctx, op, mac, 1800); err != nil {
-					msg = "限速与排期已放行，手动暂停仍然有效"
+					msg = "rate limiting and scheduling were lifted, the manual pause is still in effect"
 					writeJSON(w, map[string]any{"ok": true, "kernelApplied": false, "kernelMessage": msg})
 					return
 				}
@@ -443,7 +443,7 @@ func (h policy6Routes) finishDevicePolicyWrite(
 		}
 	}
 	if s.applied.Status[mac].QuotaUnknown {
-		msg = "流量库不可用，配额暂未执行"
+		msg = "the traffic database is unavailable, the quota is not enforced yet"
 	}
 	h.deps.RecordAudit("operation", "notice", msg, map[string]string{"mac": mac, "action": action})
 	writeJSON(w, map[string]any{"ok": true, "device": saved, "kernelApplied": !s.applied.Status[mac].QuotaUnknown, "kernelMessage": msg})

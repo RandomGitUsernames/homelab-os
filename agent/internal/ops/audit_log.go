@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"homelab-agent/internal/homezone"
 	"log"
 	"os"
 	"path/filepath"
@@ -21,7 +22,7 @@ import (
 	"homelab-agent/internal/sysx"
 )
 
-var cstZone = time.FixedZone("CST", 8*3600)
+var cstZone = homezone.Zone
 
 const (
 	AuditQueueSize  = 256

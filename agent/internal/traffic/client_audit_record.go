@@ -76,7 +76,7 @@ func (s *ClientAuditStore) ObserveWithAPState(clients []model.ClientTelemetry, a
 
 func (s *ClientAuditStore) seedInitialTracksLocked(clients []model.ClientTelemetry, apReady bool, nowUnix int64) bool {
 	// Wait briefly on startup until AP association table is populated
-	// so Wi-Fi clients are never seeded with fallback "有线直连 (ETH)".
+	// so Wi-Fi clients are never seeded with fallback "Wired (Ethernet)".
 	if !apReady && time.Since(s.startedAt) < 20*time.Second {
 		return false
 	}
@@ -134,9 +134,9 @@ func (s *ClientAuditStore) observeNewClientLocked(mac, name string, c model.Clie
 	}
 	tr.LastSeen = nowUnix
 	tr.OnlineSince = nowUnix
-	detail := "新设备上线"
+	detail := "new device online"
 	if evSSID != "" {
-		detail = fmt.Sprintf("新设备接入 %s", evSSID)
+		detail = fmt.Sprintf("new device joined %s", evSSID)
 	}
 	return ClientEvent{
 		Ts: nowUnix, Time: nowStr, MAC: mac, IP: c.IP, Name: name,
@@ -161,7 +161,7 @@ func observeClientOnlineLocked(tr *ClientLiveTrack, mac, name string, c model.Cl
 		if c.IP != "" && tr.IP != "" && c.IP != tr.IP {
 			events = append(events, ClientEvent{
 				Ts: nowUnix, Time: nowStr, MAC: mac, IP: c.IP, Name: name,
-				Kind: "ip_change", Detail: fmt.Sprintf("IP 变更：%s → %s", tr.IP, c.IP),
+				Kind: "ip_change", Detail: fmt.Sprintf("IP changed: %s → %s", tr.IP, c.IP),
 				Uplink: c.UplinkNode, SSID: c.SSID, Band: c.Band,
 			})
 		}
@@ -198,11 +198,11 @@ func transitionClientOnlineLocked(tr *ClientLiveTrack, mac, name string, c model
 		tr.SSID = c.SSID
 		tr.Band = c.Band
 	}
-	detail := "设备上线"
+	detail := "device online"
 	if evSSID != "" {
-		detail = fmt.Sprintf("连入 %s", evSSID)
+		detail = fmt.Sprintf("joined %s", evSSID)
 	} else if evBand == "wired" {
-		detail = "有线接入局域网"
+		detail = "wired LAN access"
 	}
 	return ClientEvent{
 		Ts: nowUnix, Time: nowStr, MAC: mac, IP: c.IP, Name: name,
@@ -213,8 +213,8 @@ func transitionClientOnlineLocked(tr *ClientLiveTrack, mac, name string, c model
 
 func observeClientRoamLocked(tr *ClientLiveTrack, mac, name string, c model.ClientTelemetry, apReady bool, nowUnix int64, nowStr string) (ClientEvent, bool) {
 	// Detect real Wi-Fi AP / SSID roaming (debounced >= 10s).
-	// Ignore phantom transitions to/from fallback "有线直连 (ETH)" when AP telemetry refreshes or drops an idle client.
-	isPhantomWiredFlip := strings.Contains(tr.SSID, "有线直连") || strings.Contains(c.SSID, "有线直连")
+	// Ignore phantom transitions to/from fallback "Wired (Ethernet)" when AP telemetry refreshes or drops an idle client.
+	isPhantomWiredFlip := strings.Contains(tr.SSID, "Wired (Ethernet)") || strings.Contains(c.SSID, "Wired (Ethernet)")
 	if !apReady {
 		tr.PendingRoamSSID = ""
 		tr.PendingRoamSince = 0
@@ -223,7 +223,7 @@ func observeClientRoamLocked(tr *ClientLiveTrack, mac, name string, c model.Clie
 	if c.SSID != "" && tr.SSID != "" && c.SSID != tr.SSID {
 		if isPhantomWiredFlip {
 			// Silently correct stale wired fallback to real Wi-Fi SSID without logging a fake roam
-			if !strings.Contains(c.SSID, "有线直连") {
+			if !strings.Contains(c.SSID, "Wired (Ethernet)") {
 				tr.SSID = c.SSID
 				tr.Uplink = c.UplinkNode
 				tr.Band = c.Band
@@ -240,7 +240,7 @@ func observeClientRoamLocked(tr *ClientLiveTrack, mac, name string, c model.Clie
 		if nowUnix-tr.PendingRoamSince >= 10 {
 			ev := ClientEvent{
 				Ts: nowUnix, Time: nowStr, MAC: mac, IP: c.IP, Name: name,
-				Kind: "roam", Detail: fmt.Sprintf("切换网络：%s → %s", tr.SSID, c.SSID),
+				Kind: "roam", Detail: fmt.Sprintf("network switched: %s → %s", tr.SSID, c.SSID),
 				Uplink: c.UplinkNode, SSID: c.SSID, Band: c.Band,
 				RSSIDbm: c.SignalDbm,
 			}
@@ -283,9 +283,9 @@ func observeClientOfflineLocked(tr *ClientLiveTrack, mac, name string, nowUnix i
 	if tr.OnlineSince == 0 || dur < 0 {
 		dur = 0
 	}
-	detail := "设备离线"
+	detail := "device offline"
 	if dur >= 60 {
-		detail = fmt.Sprintf("设备离线（本次在线 %s）", formatDurationBrief(dur))
+		detail = fmt.Sprintf("device offline (online this time %s)", formatDurationBrief(dur))
 	}
 	ev := ClientEvent{
 		Ts: tr.PendingOfflineSince, Time: time.Unix(tr.PendingOfflineSince, 0).In(cstZone).Format("2006-01-02 15:04:05"),
@@ -309,9 +309,9 @@ func (s *ClientAuditStore) sweepDisappearedClientsLocked(seenMAC map[string]bool
 			tr.PendingOfflineSince = nowUnix
 		} else if nowUnix-tr.PendingOfflineSince >= 45 {
 			dur := nowUnix - tr.OnlineSince
-			detail := "设备离线"
+			detail := "device offline"
 			if tr.OnlineSince > 0 && dur >= 60 {
-				detail = fmt.Sprintf("设备离线（本次在线 %s）", formatDurationBrief(dur))
+				detail = fmt.Sprintf("device offline (online this time %s)", formatDurationBrief(dur))
 			}
 			events = append(events, ClientEvent{
 				Ts: tr.PendingOfflineSince, Time: time.Unix(tr.PendingOfflineSince, 0).In(cstZone).Format("2006-01-02 15:04:05"),

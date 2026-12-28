@@ -35,12 +35,12 @@ const (
 )
 
 var (
-	ErrUnavailable      = errors.New("鉴权配置不可用")
-	ErrEmptyPassword    = errors.New("新密码不能为空")
-	ErrPasswordTooShort = errors.New("新密码长度至少 8 位")
-	ErrDisabled         = errors.New("鉴权未启用或配置异常")
-	ErrWrongPassword    = errors.New("当前密码错误")
-	ErrConflict         = errors.New("鉴权配置已被并发修改，请重试")
+	ErrUnavailable      = errors.New("authentication configuration unavailable")
+	ErrEmptyPassword    = errors.New("the new password cannot be empty")
+	ErrPasswordTooShort = errors.New("the new password must be at least 8 characters")
+	ErrDisabled         = errors.New("authentication is not enabled or the configuration is abnormal")
+	ErrWrongPassword    = errors.New("incorrect current password")
+	ErrConflict         = errors.New("the authentication configuration was modified concurrently, please retry")
 )
 
 type WhitelistEntry struct {

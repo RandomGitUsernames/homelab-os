@@ -79,19 +79,19 @@ func classifyCNCarrier(isp, org, asn string) (display string, carrierID string) 
 		strings.Contains(blob, "chinatelecom") ||
 		strings.Contains(blob, "chinanet") ||
 		strings.Contains(blob, "shanghai telecom") ||
-		strings.Contains(blob, "中国电信"):
+		strings.Contains(blob, "China Telecom"):
 		return "China Telecom", "telecom"
 	case strings.Contains(blob, "china unicom") ||
 		strings.Contains(blob, "chinaunicom") ||
 		strings.Contains(blob, "cncgroup") ||
 		strings.Contains(blob, "china169") ||
-		strings.Contains(blob, "中国联通"):
+		strings.Contains(blob, "China Unicom"):
 		return "China Unicom", "unicom"
 	case strings.Contains(blob, "china mobile") ||
 		strings.Contains(blob, "chinamobile") ||
 		strings.Contains(blob, "cmnet") ||
 		strings.Contains(blob, "cmcc") ||
-		strings.Contains(blob, "中国移动"):
+		strings.Contains(blob, "China Mobile"):
 		return "China Mobile", "mobile"
 	default:
 		clean := strings.TrimSpace(isp)

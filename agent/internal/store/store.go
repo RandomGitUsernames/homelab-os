@@ -20,13 +20,16 @@ const (
 	ConfigDBFilename  = "homelab-config.db"
 	MetricsDBFilename = "homelab-metrics.db"
 
-	RetentionDays     = 90
 	GranularityMinute = 60
 	GranularityHour   = 3600
 
 	CurrentConfigSchemaVersion  = 2
 	CurrentMetricsSchemaVersion = 2
 )
+
+// RetentionDays bounds how long hourly history is kept. Small-flash deployments
+// lower it through site.json historyRetentionDays (see the agent startup hook).
+var RetentionDays = 90
 
 // ErrSchemaTooNew is returned when a database file on disk was created by a
 // newer binary (rollback protection) and cannot be safely opened for writes.
@@ -112,7 +115,7 @@ func Open(dataDir string) (*Store, error) {
 			Category:    "system",
 			Kind:        "db_recovered",
 			EntityID:    MetricsDBFilename,
-			Summary:     "检测到遥测库损坏，已自动隔离并重建，配置与策略完好无损",
+			Summary:     "telemetry database corruption detected, it was quarantined and rebuilt automatically, configuration and policy intact",
 			PayloadJSON: `{"file":"homelab-metrics.db","action":"rotated_and_rebuilt"}`,
 		}})
 	}

@@ -3,6 +3,7 @@ package bridge
 import (
 	"context"
 	"encoding/json"
+	"homelab-agent/internal/homezone"
 	"log"
 	"sort"
 	"strings"
@@ -12,7 +13,7 @@ import (
 	"homelab-agent/internal/traffic"
 )
 
-var cstZone = time.FixedZone("Asia/Shanghai", 8*3600)
+var cstZone = homezone.Zone
 
 // Host provides external dependencies from the root agent without importing root.
 type Host struct {

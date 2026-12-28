@@ -58,7 +58,7 @@ func TestRescueKillSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	host, send := rescueSender(t, c)
-	if page := send("GET", "/", ""); page.Code != 200 || !strings.Contains(page.Body.String(), `action="/clear"`) || !strings.Contains(page.Body.String(), "受限设备 1 台") {
+	if page := send("GET", "/", ""); page.Code != 200 || !strings.Contains(page.Body.String(), `action="/clear"`) || !strings.Contains(page.Body.String(), "Restricted devices 1 devices") {
 		t.Fatal("rescue page must offer the kill switch", page.Code)
 	}
 	if send("POST", "/clear", "").Code != 403 || !strings.Contains(k.last(), "hook forward") {
@@ -102,10 +102,10 @@ func TestClearLiftsKernelWhenDiskIsDead(t *testing.T) {
 		t.Fatal("test disk was written")
 	}
 	page := send("GET", "/", "").Body.String()
-	if !strings.Contains(page, "重启后可能恢复旧限制") || !strings.Contains(page, `action="/clear"`) {
+	if !strings.Contains(page, "old restrictions may return after reboot") || !strings.Contains(page, `action="/clear"`) {
 		t.Fatalf("rescue page must report the unsaved clear and keep a retry:\n%s", page)
 	}
-	if !strings.Contains(aud.text(), "救援入口清空全部设备限制") {
+	if !strings.Contains(aud.text(), "the rescue entrance clears all device restrictions") {
 		t.Fatal("rescue clear not audited")
 	}
 	c.writeFile = nil
@@ -140,10 +140,10 @@ func TestClearUnconfirmedKeepsStateAndRetry(t *testing.T) {
 		t.Fatalf("memory must not show a clear the kernel did not confirm: %+v", st)
 	}
 	page := send("GET", "/", "").Body.String()
-	if !strings.Contains(page, "设备限制状态未知") || !strings.Contains(page, `action="/clear"`) {
+	if !strings.Contains(page, "device restriction state unknown") || !strings.Contains(page, `action="/clear"`) {
 		t.Fatalf("rescue page lost its retry:\n%s", page)
 	}
-	if log := aud.text(); strings.Contains(log, "已放行全部设备") || !strings.Contains(log, "内核状态未知") {
+	if log := aud.text(); strings.Contains(log, "all devices were allowed") || !strings.Contains(log, "kernel state unknown") {
 		t.Fatalf("audit claims an unconfirmed release:\n%s", log)
 	}
 	k.set(func(k *fakeKernel) { k.failDelete, k.failList = true, true })
@@ -161,7 +161,7 @@ func TestClearUnconfirmedKeepsStateAndRetry(t *testing.T) {
 	if strings.Contains(send("GET", "/", "").Body.String(), `action="/clear"`) {
 		t.Fatal("button remains after a confirmed removal")
 	}
-	if err := c.Restrict(ctx, op, tKid, ModePause, 0); err == nil || !strings.Contains(err.Error(), "原有状态未变") {
+	if err := c.Restrict(ctx, op, tKid, ModePause, 0); err == nil || !strings.Contains(err.Error(), "previous state is unchanged") {
 		t.Fatal(err)
 	}
 	if st = c.Status(op); len(st.Devices) != 0 || st.Error != "" {
@@ -244,7 +244,7 @@ func TestFailedLoadWithFailedRemovalIsUnknown(t *testing.T) {
 	if v := rescueViewOf(c); !v.Unknown || v.Limits != 1 {
 		t.Fatalf("%+v", v)
 	}
-	if log := aud.text(); strings.Contains(log, "已放行全部设备") || !strings.Contains(log, "内核状态未知") {
+	if log := aud.text(); strings.Contains(log, "all devices were allowed") || !strings.Contains(log, "kernel state unknown") {
 		t.Fatalf("audit:\n%s", log)
 	}
 	if n, _ := reloadControl(c, "boot-1"); len(n.St.Entries) != 1 || n.St.Entries[0].MAC != tCamera {
@@ -308,7 +308,7 @@ func TestStatusNotBlockedByRunningKernelCommand(t *testing.T) {
 	go func() { page <- send("GET", "/", "").Body.String() }()
 	select {
 	case body := <-page:
-		if !strings.Contains(body, "受限设备 1 台") {
+		if !strings.Contains(body, "Restricted devices 1 devices") {
 			t.Fatal(body)
 		}
 	case <-time.After(2 * time.Second):
@@ -437,7 +437,7 @@ func TestNewDevicesFoundWithoutStatusReads(t *testing.T) {
 	if len(got) != 1 || got[0].MAC != "02:00:00:00:03:09" || !got[0].RandomMAC || got[0].SSID != "Home" || got[0].FirstSeen == 0 {
 		t.Fatalf("%+v", got)
 	}
-	if n := strings.Count(aud.text(), "发现陌生设备"); n != 1 {
+	if n := strings.Count(aud.text(), "found an unknown device"); n != 1 {
 		t.Fatalf("announced %d times", n)
 	}
 	if k.loads() != 0 || len(c.St.Entries) != 0 {
@@ -463,7 +463,7 @@ func TestNewDevicesFoundWithoutStatusReads(t *testing.T) {
 	if now, _ := os.Stat(c.Devices.Path()); now.ModTime().Unix() != 1 || stamp == nil {
 		t.Fatal("a full list rewrote the file on a sample with nothing new")
 	}
-	if n := strings.Count(aud.text(), "发现陌生设备"); n != 1+len(crowd) {
+	if n := strings.Count(aud.text(), "found an unknown device"); n != 1+len(crowd) {
 		t.Fatalf("each address is announced once, got %d", n)
 	}
 	if err := c.Devices.Trust("02:00:00:00:04:00", ""); err != nil {

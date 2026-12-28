@@ -47,3 +47,55 @@ func TestLeaselessClientsStayWhileAssociated(t *testing.T) {
 		t.Errorf("the reachable address must win over the old one: %+v", c)
 	}
 }
+
+// TestClientClassificationRequiresEvidence locks the evidence-based band/online
+// classification: a lease-only device with a lingering conntrack count stays
+// unknown/offline, a fresh neighbor confirmation promotes to wired/online, and
+// a device that loses its evidence keeps its last known type but goes offline.
+func TestClientClassificationRequiresEvidence(t *testing.T) {
+	installTestSite(t)
+	a := &Agent{clients: agentClientIdentity{lastKnownTypes: make(map[string]clientLastKnown)}}
+
+	const leaseOnly, freshNeigh, wasWifi = "02:00:00:00:00:A1", "02:00:00:00:00:A2", "02:00:00:00:00:A3"
+	byMAC := map[string]*ClientTelemetry{
+		leaseOnly:  {MAC: leaseOnly, IP: "192.0.2.101", Band: "unknown", Online: false, UplinkNode: "router", Conns: 3},
+		freshNeigh: {MAC: freshNeigh, IP: "192.0.2.102", Band: "unknown", Online: false, UplinkNode: "router"},
+		wasWifi:    {MAC: wasWifi, IP: "192.0.2.103", Band: "unknown", Online: false, UplinkNode: "router"},
+	}
+	// wasWifi was positively observed on 5g earlier and now has no evidence at all.
+	a.clients.lastKnownTypes[wasWifi] = clientLastKnown{Band: "5g", SSID: "Chattogram", UplinkNode: "ap-main"}
+
+	bestByIP := map[string]string{"192.0.2.101": leaseOnly, "192.0.2.102": freshNeigh, "192.0.2.103": wasWifi}
+	neighReachable := map[string]bool{freshNeigh: true} // only freshNeigh has fresh confirmation
+
+	find := func(list []ClientTelemetry, mac string) *ClientTelemetry {
+		for i := range list {
+			if list[i].MAC == mac {
+				return &list[i]
+			}
+		}
+		return nil
+	}
+
+	list, _, _, _ := buildClientsAndIPv4Maps(a, byMAC, bestByIP, map[string]apClientInfo{}, neighReachable)
+
+	if c := find(list, leaseOnly); c == nil || c.Band != "unknown" || c.Online {
+		t.Errorf("lease-only device with lingering conntrack must stay unknown/offline: %+v", c)
+	}
+	if c := find(list, freshNeigh); c == nil || c.Band != "wired" || !c.Online || c.SSID != "Wired (Ethernet)" {
+		t.Errorf("fresh neighbor confirmation must promote to wired/online: %+v", c)
+	}
+	if c := find(list, wasWifi); c == nil || c.Band != "5g" || c.SSID != "Chattogram" || c.UplinkNode != "ap-main" || c.Online {
+		t.Errorf("offline device must keep last known wifi type and stay offline: %+v", c)
+	}
+
+	// A fresh cycle (byMAC rebuilt as readClients does) where freshNeigh lost its
+	// confirmation: the wired type is retained from lastKnownTypes, online drops.
+	byMAC2 := map[string]*ClientTelemetry{
+		freshNeigh: {MAC: freshNeigh, IP: "192.0.2.102", Band: "unknown", Online: false, UplinkNode: "router"},
+	}
+	list2, _, _, _ := buildClientsAndIPv4Maps(a, byMAC2, map[string]string{"192.0.2.102": freshNeigh}, map[string]apClientInfo{}, map[string]bool{})
+	if c := find(list2, freshNeigh); c == nil || c.Band != "wired" || c.Online {
+		t.Errorf("after evidence loss the wired type is kept but the device is offline: %+v", c)
+	}
+}

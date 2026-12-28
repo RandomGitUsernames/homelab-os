@@ -30,13 +30,13 @@ const (
 )
 
 var (
-	ErrTokenStoreCorrupt = errors.New("接口令牌配置损坏，已拒绝修改")
-	ErrTokenLimitReached = errors.New("接口令牌数量已达上限")
-	ErrTokenNotFound     = errors.New("接口令牌不存在")
-	ErrInvalidTokenName  = errors.New("令牌名称需为 1 到 48 个字符")
-	ErrInvalidTokenScope = errors.New("无效的令牌权限范围")
-	ErrInvalidHostScope  = errors.New("无效的宿主机范围限制")
-	ErrInvalidTokenTTL   = errors.New("令牌有效期需为 0 到 365 天")
+	ErrTokenStoreCorrupt = errors.New("the API token configuration is corrupted, modification refused")
+	ErrTokenLimitReached = errors.New("the API token count reached the limit")
+	ErrTokenNotFound     = errors.New("API token not found")
+	ErrInvalidTokenName  = errors.New("the token name must be 1 to 48 characters")
+	ErrInvalidTokenScope = errors.New("invalid token permission scope")
+	ErrInvalidHostScope  = errors.New("invalid host scope restriction")
+	ErrInvalidTokenTTL   = errors.New("the token validity must be 0 to 365 days")
 )
 
 type APITokenRecord struct {

@@ -33,7 +33,9 @@ export function GaussianSpectrumSvg({
     return () => ro.disconnect();
   }, []);
 
-  const active = radios.find((r) => (band === "5g" ? r.band === "5 GHz" : r.band === "2.4 GHz"));
+  const active = radios.find((r) =>
+    band === "5g" ? r.band === "5 GHz" || r.band === "6 GHz" : r.band === "2.4 GHz"
+  );
   if (!active) {
     return (
       <div className="flex h-[176px] items-center justify-center rounded-[var(--u5-r-panel)] bg-[var(--u5-subtle)] text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">

@@ -6,7 +6,6 @@ export const EN: Record<string, string> = {
   "、": ", ",
   "（未写入测速历史）": " (not saved to history)",
   // features/settings/LanguageSetting.tsx
-  "语言": "Language",
   // App.tsx
   "网络概览": "Overview",
   "拓扑图": "Topology",

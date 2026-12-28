@@ -14,7 +14,7 @@ export type TextArg = string | number | boolean | null | undefined;
 
 export const LANG_STORAGE_KEY = "homelab-lang";
 
-let lang: Lang = "zh";
+let lang: Lang = "en";
 let messages: Messages = {};
 let serverText: ((text: string) => string) | null = null;
 
@@ -34,7 +34,7 @@ export function currentLang(): Lang {
 
 /** BCP 47 tag for Intl and toLocaleString. */
 export function localeTag(): string {
-  return lang === "en" ? "en-US" : "zh-CN";
+  return "en-US"; // English-only product: dates and region names always render in en-US.
 }
 
 export function readLangPreference(): LangPreference {
@@ -86,16 +86,17 @@ const MESSAGE_KEYS = new Set([
   "metric", "nftMessage", "persistErr", "reason", "summary", "title", "vendor", "warning",
 ]);
 // Fixed values the agent puts in fields that otherwise hold names or identifiers.
-const GATEWAY_RULE = "GatewayDirect (内核直连)";
+const GATEWAY_RULE = "GatewayDirect (kernel direct)";
+const GATEWAY_RULE_LEGACY = "GatewayDirect (内核直连)";
 const FIXED_VALUES: Readonly<Record<string, readonly string[]>> = {
-  backhaul: ["5G Mesh 回程"],
-  key: [GATEWAY_RULE],
-  rule: [GATEWAY_RULE],
-  rulePayload: ["内核直连"],
-  ssid: ["有线直连 (ETH)", "5G Mesh 回程"],
+  backhaul: ["5G mesh backhaul", "5G Mesh 回程"],
+  key: [GATEWAY_RULE, GATEWAY_RULE_LEGACY],
+  rule: [GATEWAY_RULE, GATEWAY_RULE_LEGACY],
+  rulePayload: ["Kernel direct", "内核直连"],
+  ssid: ["Wired (Ethernet)", "有线直连 (ETH)", "5G mesh backhaul", "5G Mesh 回程"],
 };
 // In rankings these values are their own key. Device rows are keyed by address instead.
-const RANK_LABELS: readonly unknown[] = [GATEWAY_RULE, "网关直连"];
+const RANK_LABELS: readonly unknown[] = [GATEWAY_RULE, GATEWAY_RULE_LEGACY, "Gateway direct", "网关直连"];
 // Labels of the agent's own lists, by id. Any other label belongs to the user.
 const FIXED_LABELS: Readonly<Record<string, string>> = {
   streaming: "视频与流媒体", dev: "开发与代码", social: "社交与通讯", cloud: "云服务与办公",

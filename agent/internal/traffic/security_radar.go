@@ -332,8 +332,8 @@ func buildRadarAlerts(
 					ID:         "spike-" + ck,
 					Severity:   sev,
 					Kind:       "spike",
-					Title:      fmt.Sprintf("%s 流量突增", name),
-					Detail:     fmt.Sprintf("15 分钟 %s / 基线 %.1fx", formatCompactBytes(cp.bytes15m), ratio),
+					Title:      fmt.Sprintf("%s traffic spike", name),
+					Detail:     fmt.Sprintf("15 minutes %s / baseline %.1fx", formatCompactBytes(cp.bytes15m), ratio),
 					ClientIP:   ck,
 					ClientMAC:  cp.mac,
 					ClientName: name,
@@ -357,8 +357,8 @@ func buildRadarAlerts(
 					ID:         "upload-" + ck,
 					Severity:   sev,
 					Kind:       "upload",
-					Title:      fmt.Sprintf("%s 持续高上行", name),
-					Detail:     fmt.Sprintf("1 小时上传占比 %.0f%%", upRatio*100),
+					Title:      fmt.Sprintf("%s sustained high upload", name),
+					Detail:     fmt.Sprintf("upload share in the last hour %.0f%%", upRatio*100),
 					ClientIP:   ck,
 					ClientMAC:  cp.mac,
 					ClientName: name,
@@ -386,12 +386,12 @@ func buildRadarAlerts(
 			ID:         "fanout-" + ip,
 			Severity:   sev,
 			Kind:       "fanout",
-			Title:      fmt.Sprintf("%s 并发连接偏高", name),
-			Detail:     "活跃代理与转发连接",
+			Title:      fmt.Sprintf("%s has a high number of concurrent connections", name),
+			Detail:     "active proxy and forwarded connections",
 			ClientIP:   ip,
 			ClientMAC:  ipToMac[ip],
 			ClientName: name,
-			Metric:     fmt.Sprintf("%d 连接", conns),
+			Metric:     fmt.Sprintf("%d connections", conns),
 		})
 	}
 
@@ -401,9 +401,9 @@ func buildRadarAlerts(
 			ID:       "blocked-burst",
 			Severity: "medium",
 			Kind:     "blocked",
-			Title:    "规则拦截命中偏高",
-			Detail:   "近 1 小时触发拒绝规则",
-			Metric:   fmt.Sprintf("%d 次", agg.blockedHits1h),
+			Title:    "rule block hits are elevated",
+			Detail:   "deny rules triggered in the last hour",
+			Metric:   fmt.Sprintf("%d time(s)", agg.blockedHits1h),
 		})
 	}
 

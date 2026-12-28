@@ -138,7 +138,7 @@ export function DriveActionDialog({ action, root, label, path, hidden, writable 
       </button>
       <div className="max-h-[30dvh] divide-y divide-[var(--u5-hairline)] overflow-y-auto">
         {!list ? tr("正在读取…") : !list.ok ? list.error : list.readOnly ? tr("此目录只读") : !list.entries.some(e=>e.isDir) ? tr("没有子文件夹")
-          : list.entries.filter(e => e.isDir).sort((a,b) => a.name.localeCompare(b.name, "zh-CN", { numeric: true })).map(e => <button key={e.path} type="button" disabled={locked || e.protected || (dest === targetPath && names.includes(e.name))}
+          : list.entries.filter(e => e.isDir).sort((a,b) => a.name.localeCompare(b.name, "en-US", { numeric: true })).map(e => <button key={e.path} type="button" disabled={locked || e.protected || (dest === targetPath && names.includes(e.name))}
             onClick={() => setDest(e.path)} className="flex w-full items-center gap-2 py-2.5 text-left enabled:hover:text-[var(--u5-blue)] disabled:opacity-40">
             <Folder size={16}/><span className="min-w-0 flex-1 truncate">{e.name}</span><ChevronRight size={14}/>
           </button>)}

@@ -264,7 +264,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.Backend == nil || !s.Backend.MCPEnabled(time.Now()) {
-		httpx.WriteAPIError(w, http.StatusNotFound, httpx.CodeNotFound, "MCP 服务未启用")
+		httpx.WriteAPIError(w, http.StatusNotFound, httpx.CodeNotFound, "the MCP service is not enabled")
 		return
 	}
 	if r.Method != http.MethodPost {
@@ -282,7 +282,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(raw) > MaxRequestBytes {
-		httpx.WriteAPIError(w, http.StatusRequestEntityTooLarge, httpx.CodePayloadTooLarge, "请求体超出大小限制")
+		httpx.WriteAPIError(w, http.StatusRequestEntityTooLarge, httpx.CodePayloadTooLarge, "the request body exceeds the size limit")
 		return
 	}
 	var req rpcRequest

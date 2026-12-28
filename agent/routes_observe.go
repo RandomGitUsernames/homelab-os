@@ -319,10 +319,10 @@ func (h *observeHandler) writeRewriteView(w http.ResponseWriter, entries []DNSRe
 func dnsRewriteChangeUserMsg(err error) (string, bool) {
 	msg := err.Error()
 	switch msg {
-	case "域名无效", "IPv4 地址无效", "IPv6 地址无效", "至少填写一个地址", "记录不存在", "本地解析记录损坏":
+	case "invalid domain", "invalid IPv4 address", "invalid IPv6 address", "please provide at least one address", "record not found", "local resolution records corrupted":
 		return msg, true
 	}
-	if strings.HasPrefix(msg, "最多 ") && strings.HasSuffix(msg, " 条") {
+	if strings.HasPrefix(msg, "At most ") && strings.HasSuffix(msg, " entries") {
 		return msg, true
 	}
 	return "", false
@@ -330,11 +330,11 @@ func dnsRewriteChangeUserMsg(err error) (string, bool) {
 
 func mixinRewriteUserMsg(err error) (string, bool) {
 	switch err.Error() {
-	case "mixin 已有手写 hosts，需人工合并",
-		"mixin 有多个 fake-ip-filter，需人工处理",
-		"mixin 标记不完整",
-		"mixin 缺少 dns.fake-ip-filter，需人工处理",
-		"mixin 的 fake-ip-filter 为行内写法，需人工合并":
+	case "the mixin already has handwritten hosts, manual merge required",
+		"the mixin has multiple fake-ip-filter entries, manual handling required",
+		"incomplete mixin marker",
+		"the mixin is missing dns.fake-ip-filter, manual handling required",
+		"the mixin's fake-ip-filter is inline, manual merge required":
 		return err.Error(), true
 	default:
 		return "", false
@@ -347,11 +347,15 @@ func (h *observeHandler) handleDNSRewrites(w http.ResponseWriter, r *http.Reques
 		entries, pending, err := h.rewrites.View()
 		if err != nil {
 			log.Printf("observe: dns rewrites view failed: %v", err)
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "读取本地解析记录失败")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to read local resolution records")
 			return
 		}
 		h.writeRewriteView(w, entries, pending)
 	case http.MethodPost:
+		if splitGateway() {
+			writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: DNS rewrites are managed by the gateway and disabled on the app host")
+			return
+		}
 		h.handleDNSRewritesPost(w, r)
 	default:
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
@@ -375,15 +379,15 @@ func (h *observeHandler) handleDNSRewritesPost(w http.ResponseWriter, r *http.Re
 	// The gateway confirms each change: one token, one action, one name.
 	domain, derr := normalizeRewriteDomain(body.Domain)
 	if derr != nil {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeInvalidDomain, "域名无效")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeInvalidDomain, "invalid domain")
 		return
 	}
 	if !h.rewrites.writable {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeRewritesClosed, "本地解析写入尚未开放")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeRewritesClosed, "local resolution writes are not open yet")
 		return
 	}
 	if !a.confirmed(r, "dns.rewrite", body.Action+":"+domain) {
-		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "需要确认")
+		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "confirmation required")
 		return
 	}
 	// Long enough for a failed check and the rollback check after it.
@@ -394,25 +398,25 @@ func (h *observeHandler) handleDNSRewritesPost(w http.ResponseWriter, r *http.Re
 	case err == nil:
 		h.writeRewriteView(w, entries, false)
 	case errors.Is(err, errRewriteClosed):
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeRewritesClosed, "本地解析写入尚未开放")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeRewritesClosed, "local resolution writes are not open yet")
 	case errors.Is(err, errRewriteProtected):
-		writeAPIError(w, http.StatusForbidden, httpx.CodeProtectedDomain, "管理域名不可改写")
+		writeAPIError(w, http.StatusForbidden, httpx.CodeProtectedDomain, "management domains cannot be rewritten")
 	case errors.Is(err, errRewriteRolled):
 		log.Printf("observe: dns rewrite rolled back: %v", err)
-		writeAPIError(w, http.StatusBadGateway, httpx.CodeRewriteRolledBack, "解析变更失败，已还原")
+		writeAPIError(w, http.StatusBadGateway, httpx.CodeRewriteRolledBack, "resolution change failed, restored")
 	case errors.Is(err, errRewritePending):
 		if err != errRewritePending && a.life.ctx != nil {
 			h.recoverDNS(1)
 		}
 		log.Printf("observe: dns rewrite pending: %v", err)
-		writeAPIError(w, http.StatusConflict, httpx.CodeRewritePending, "上一次变更尚未恢复")
+		writeAPIError(w, http.StatusConflict, httpx.CodeRewritePending, "the previous change has not been restored yet")
 	default:
 		if msg, ok := dnsRewriteChangeUserMsg(err); ok {
 			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, msg)
 			return
 		}
 		log.Printf("observe: dns rewrite change failed: %v", err)
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "本地解析变更失败")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "local resolution change failed")
 	}
 }
 
@@ -422,18 +426,22 @@ func (h *observeHandler) handleNikkiDNSRewrites(w http.ResponseWriter, r *http.R
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
+	if splitGateway() {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: proxy DNS sync is not deployed on the app host")
+		return
+	}
 	if !h.mihomoSync {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "代理 DNS 同步尚未开放")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "proxy DNS sync is not open yet")
 		return
 	}
 	entries, pending, err := h.rewrites.View()
 	if err != nil {
 		log.Printf("observe: nikki dns rewrites view failed: %v", err)
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "读取本地解析记录失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to read local resolution records")
 		return
 	}
 	if pending {
-		writeAPIError(w, http.StatusConflict, httpx.CodeRewritePending, "上一次变更尚未恢复")
+		writeAPIError(w, http.StatusConflict, httpx.CodeRewritePending, "the previous change has not been restored yet")
 		return
 	}
 	a.ops.nikkiMu.Lock()
@@ -441,7 +449,7 @@ func (h *observeHandler) handleNikkiDNSRewrites(w http.ResponseWriter, r *http.R
 	cur, err := safeops.Read("/etc/nikki/mixin.yaml", safeops.MaxConfig)
 	if err != nil {
 		log.Printf("observe: read nikki mixin failed: %v", err)
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "无法读取 Nikki 配置")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "cannot read the Nikki configuration")
 		return
 	}
 	next, err := renderMixinRewrites(cur, entries)
@@ -451,7 +459,7 @@ func (h *observeHandler) handleNikkiDNSRewrites(w http.ResponseWriter, r *http.R
 			return
 		}
 		log.Printf("observe: render mixin rewrites failed: %v", err)
-		writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "Nikki mixin 格式不兼容，需人工处理")
+		writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "Nikki mixin format incompatible, manual handling required")
 		return
 	}
 	if string(next) == string(cur) {

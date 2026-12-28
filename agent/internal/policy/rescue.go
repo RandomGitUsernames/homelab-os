@@ -121,23 +121,23 @@ func prefersEnglish(r *http.Request) bool {
 }
 
 var rescueNotes = map[string]string{
-	UnsavedLift:          "The change was not saved. Old restrictions may return after a reboot.",
-	"变更已失效或正在处理":         "The change is no longer valid or is in progress",
-	"还原未完成，请检查状态":        "Revert not finished. Check the status.",
-	"管控未运行":              "Control is not running",
-	"正在处理另一项变更，请重试":      "Another change is in progress. Try again.",
-	"限制已全部解除，管理入口保护未能保留": "All restrictions lifted, but admin access protection could not be kept",
-	"限制已全部解除，管理入口保护未能保留；" + UnsavedLift: "All restrictions lifted, but admin access protection could not be kept. The change was not saved. Old restrictions may return after a reboot.",
-	"未能确认限制已解除，请返回重试":                   "Could not confirm that restrictions were lifted. Go back and try again.",
+	UnsavedLift: "The change was not saved. Old restrictions may return after a reboot.",
+	"the change expired or is being processed":                                                           "The change is no longer valid or is in progress",
+	"restoration incomplete, please check the status":                                                    "Revert not finished. Check the status.",
+	"control is not running":                                                                             "Control is not running",
+	"another change is being processed, please retry":                                                    "Another change is in progress. Try again.",
+	"all restrictions were lifted, but management-entrance protection could not be kept":                 "All restrictions lifted, but admin access protection could not be kept",
+	"all restrictions were lifted, but management-entrance protection could not be kept; " + UnsavedLift: "All restrictions lifted, but admin access protection could not be kept. The change was not saved. Old restrictions may return after a reboot.",
+	"could not confirm the restriction was lifted, please go back and retry":                             "Could not confirm that restrictions were lifted. Go back and try again.",
 }
 
 const rescueHTML = `<!doctype html><html lang="{{t "zh-Hans" "en"}}"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>{{t "HomeLab 恢复" "HomeLab Recovery"}}</title><style>body{font:16px system-ui;margin:12vh auto;max-width:26rem;padding:1rem;color-scheme:light dark}h1{font-size:22px}button{border-radius:24px;background:#006fff;color:white;font:inherit;border:0;padding:12px 22px}</style>
-<h1>{{t "HomeLab 恢复" "HomeLab Recovery"}}</h1><p>{{t "独立保护" "Independent guard"}} {{if .Alive}}{{t "正常" "OK"}}{{else}}{{t "未就绪" "not ready"}}{{end}}</p>
-{{if .Error}}<p>{{t "恢复记录异常，请检查网关" "Recovery record error. Check the gateway."}}</p>{{else if .Change.Manual}}<p>{{t "原配置已写回，服务需人工检查" "Previous config restored. Check the service manually."}}</p>{{else if .Change.Restoring}}<p>{{t "正在还原" "Reverting"}} {{.Change.Name}}</p>{{else if .Change.Ready}}<p>{{.Change.Name}} / {{.Change.Remaining}} {{t "秒" "s"}}</p>
-<form action="/undo" method="post"><input type="hidden" name="id" value="{{.Change.ID}}"><button type="submit">{{t "撤销网络变更" "Undo network change"}}</button></form>{{else if .Change.ID}}<p>{{t "正在校验或还原" "Checking or reverting"}} {{.Change.Name}}</p>{{else}}<p>{{t "没有待确认的网络变更" "No pending network change"}}</p>{{end}}
-{{if .Ctl.Unknown}}<p>{{t "设备限制状态未知" "Device restriction state unknown"}}</p>{{else if .Ctl.Limits}}<p>{{t "受限设备" "Restricted devices:"}} {{.Ctl.Limits}}{{t " 台" ""}}</p>{{end}}{{if .Ctl.Note}}<p>{{note .Ctl.Note}}</p>{{end}}
-{{if or .Ctl.Limits .Ctl.Unknown .Ctl.Note}}<form action="/clear" method="post"><button type="submit">{{t "解除全部设备限制" "Lift all device restrictions"}}</button></form>{{end}}</html>`
+<title>{{t "HomeLab recovery" "HomeLab Recovery"}}</title><style>body{font:16px system-ui;margin:12vh auto;max-width:26rem;padding:1rem;color-scheme:light dark}h1{font-size:22px}button{border-radius:24px;background:#006fff;color:white;font:inherit;border:0;padding:12px 22px}</style>
+<h1>{{t "HomeLab recovery" "HomeLab Recovery"}}</h1><p>{{t "Independent protection" "Independent guard"}} {{if .Alive}}{{t "Normal" "OK"}}{{else}}{{t "not ready" "not ready"}}{{end}}</p>
+{{if .Error}}<p>{{t "abnormal restore record, please check the gateway" "Recovery record error. Check the gateway."}}</p>{{else if .Change.Manual}}<p>{{t "the original configuration was written back, the service needs manual checking" "Previous config restored. Check the service manually."}}</p>{{else if .Change.Restoring}}<p>{{t "restoring" "Reverting"}} {{.Change.Name}}</p>{{else if .Change.Ready}}<p>{{.Change.Name}} / {{.Change.Remaining}} {{t "s" "s"}}</p>
+<form action="/undo" method="post"><input type="hidden" name="id" value="{{.Change.ID}}"><button type="submit">{{t "revert network change" "Undo network change"}}</button></form>{{else if .Change.ID}}<p>{{t "verifying or restoring" "Checking or reverting"}} {{.Change.Name}}</p>{{else}}<p>{{t "no pending network changes" "No pending network change"}}</p>{{end}}
+{{if .Ctl.Unknown}}<p>{{t "device restriction state unknown" "Device restriction state unknown"}}</p>{{else if .Ctl.Limits}}<p>{{t "Restricted devices" "Restricted devices:"}} {{.Ctl.Limits}}{{t " devices" ""}}</p>{{end}}{{if .Ctl.Note}}<p>{{note .Ctl.Note}}</p>{{end}}
+{{if or .Ctl.Limits .Ctl.Unknown .Ctl.Note}}<form action="/clear" method="post"><button type="submit">{{t "lift all device restrictions" "Lift all device restrictions"}}</button></form>{{end}}</html>`
 
 // RescueHandler returns the HTTP handler for the local LAN TLS rescue page.
 func RescueHandler(s *safeops.Store, cfg RescueConfig) http.Handler {
@@ -174,11 +174,11 @@ func RescueHandler(s *safeops.Store, cfg RescueConfig) http.Handler {
 			id := r.PostFormValue("id")
 			p, err := s.Pending()
 			if err != nil || id == "" || id != p.ID || !p.Ready {
-				httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, rescueText(prefersEnglish(r), "变更已失效或正在处理"))
+				httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, rescueText(prefersEnglish(r), "the change expired or is being processed"))
 				return
 			}
 			if err = s.Recover(id); err != nil {
-				httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, rescueText(prefersEnglish(r), "还原未完成，请检查状态"))
+				httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, rescueText(prefersEnglish(r), "restoration incomplete, please check the status"))
 				return
 			}
 			http.Redirect(w, r, "/", http.StatusSeeOther)

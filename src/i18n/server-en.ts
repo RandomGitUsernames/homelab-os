@@ -4,7 +4,7 @@
  */
 export const SERVER_EN: Record<string, string> = {
   "鉴权配置文件缺失，管理功能已锁定": "Auth config is missing. Management is locked.",
-  "有线直连 (ETH)": "Wired (ETH)",
+  "有线直连 (ETH)": "Wired (Ethernet)",
   "Tailscale 外网救援": "Tailscale remote rescue",
   "SQM CAKE 防膨胀": "SQM CAKE anti-bufferbloat",
   "Docker 引擎": "Docker engine",

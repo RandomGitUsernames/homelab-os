@@ -814,7 +814,7 @@ export function useDriveBrowser(initialRoot: string, onRootRestored?: (root: str
       if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
       if (ui.sortBy === "size") return (a.size - b.size) * dirSign;
       if (ui.sortBy === "time") return (a.modUnix - b.modUnix) * dirSign;
-      return a.name.localeCompare(b.name, "zh-CN", { numeric: true, sensitivity: "base" }) * dirSign;
+      return a.name.localeCompare(b.name, "en", { numeric: true, sensitivity: "base" }) * dirSign;
     });
     return list;
   }, [nav.entries, ui.search, ui.sortBy, ui.sortDir]);

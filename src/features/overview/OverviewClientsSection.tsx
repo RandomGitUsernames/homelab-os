@@ -380,7 +380,7 @@ export function OverviewClientsSection({
                     {ap.online ? tr("在线") : tr("离线")}
                   </div>
                   <div className="text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-3)]">
-                    {tr("{0} 台", ap.clients5g + ap.clients24g + ap.clientsIot)}
+                    {tr("{0} 台", ap.clients5g + (ap.clients6g ?? 0) + ap.clients24g + ap.clientsIot)}
                   </div>
                 </div>
               </button>
@@ -482,7 +482,7 @@ export function OverviewClientsSection({
                     tr("有线直连")
                   ) : (
                     <>
-                      <span>{c.band === "5g" ? "5 GHz" : "2.4 GHz"}</span>
+                      <span>{c.band === "6g" ? "6 GHz" : c.band === "5g" ? "5 GHz" : "2.4 GHz"}</span>
                       {typeof c.signalDbm === "number" && c.signalDbm < 0 && (
                         <span className={`ml-1.5 font-medium ${wifiSignalTextClass(c.signalDbm)}`}>
                           {c.signalDbm} dBm

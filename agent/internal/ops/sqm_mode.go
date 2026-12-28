@@ -24,9 +24,9 @@ const (
 )
 
 var (
-	ErrSQMInvalidDown = errors.New("下行带宽无效")
-	ErrSQMInvalidMode = errors.New("无效模式")
-	ErrSQMInvalidUp   = errors.New("上行带宽无效")
+	ErrSQMInvalidDown = errors.New("invalid download bandwidth")
+	ErrSQMInvalidMode = errors.New("invalid mode")
+	ErrSQMInvalidUp   = errors.New("invalid upload bandwidth")
 )
 
 type SQMQueue struct {
@@ -73,7 +73,7 @@ func ParseSQMMode(show, wanDev string) SQMMode {
 		}
 		v = strings.Trim(v, `"'`)
 		if len(segs) == 2 && segs[1] == SQMManagedSection && v != "queue" {
-			conflict = "HomeLab 队列名称已被其他配置使用"
+			conflict = "the HomeLab queue name is already used by another configuration"
 		}
 		s := secs[segs[1]]
 		if s == nil {
@@ -96,7 +96,7 @@ func ParseSQMMode(show, wanDev string) SQMMode {
 			case "0", "false", "no", "off":
 				s.enabled = false
 			default:
-				conflict = "无法确定 SQM 队列启用状态"
+				conflict = "cannot determine the SQM queue enabled state"
 			}
 		case "homelab_managed":
 			s.managed = v == "1"
@@ -125,15 +125,15 @@ func ParseSQMMode(show, wanDev string) SQMMode {
 	}
 	switch {
 	case !RegexpIface(wanDev):
-		res.Conflict = "无法确定 WAN 接口"
+		res.Conflict = "cannot determine the WAN interface"
 	case len(onWan) == 1:
 		res.Section = onWan[0]
 	case len(onWan) > 1:
-		res.Conflict = "有 " + strconv.Itoa(len(onWan)) + " 条 SQM 队列指向 " + wanDev + "，未写入，请先只保留一条"
+		res.Conflict = "There are " + strconv.Itoa(len(onWan)) + " SQM queue(s) pointing to " + wanDev + ", not written, please keep only one entry first"
 	case secs[SQMManagedSection] != nil && secs[SQMManagedSection].managed:
 		res.Section = SQMManagedSection
 	case secs[SQMManagedSection] != nil:
-		res.Conflict = "HomeLab 队列名称已被其他接口使用"
+		res.Conflict = "the HomeLab queue name is already used by another interface"
 	}
 	for _, name := range order {
 		if s := secs[name]; name != res.Section && s.enabled {
@@ -288,14 +288,14 @@ func HandleSQMMode(w http.ResponseWriter, r *http.Request, d SQMDeps) {
 		return
 	}
 	if !d.InstalledRouter {
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "仅限网关")
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "gateway only")
 		return
 	}
 	if r.Method == http.MethodGet {
 		wanDev := d.CurrentWanDevice()
 		show, err := cmdOutputTimeout(4*time.Second, "uci", "show", "sqm")
 		if err != nil {
-			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "SQM 配置不可读")
+			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "SQM configuration unreadable")
 			return
 		}
 		st := ParseSQMMode(string(show), wanDev)
@@ -323,7 +323,7 @@ func HandleSQMMode(w http.ResponseWriter, r *http.Request, d SQMDeps) {
 
 func ApplySQM(w http.ResponseWriter, r *http.Request, mode string, down, up int, d SQMDeps) {
 	if !d.InstalledRouter {
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "仅限网关")
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "gateway only")
 		return
 	}
 	d.UCIMu.Lock()
@@ -331,13 +331,13 @@ func ApplySQM(w http.ResponseWriter, r *http.Request, mode string, down, up int,
 	wanDev := d.CurrentWanDevice()
 	before, err := safeops.Read("/etc/config/sqm", safeops.MaxConfig)
 	if err != nil {
-		httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "SQM 配置不可读")
+		httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "SQM configuration unreadable")
 		return
 	}
 	show, err := cmdOutputTimeout(4*time.Second, "uci", "show", "sqm")
 	boot, bootErr := d.ReadInitdEnabled("sqm")
 	if err != nil || bootErr != nil {
-		httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "SQM 状态不可读")
+		httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "SQM status unreadable")
 		return
 	}
 	cur := ParseSQMMode(string(show), wanDev)
@@ -352,14 +352,14 @@ func ApplySQM(w http.ResponseWriter, r *http.Request, mode string, down, up int,
 	opsList, err := SQMOps(section, wanDev, mode, down, up)
 	if err != nil {
 		log.Printf("applySQM invalid parameters: %v", err)
-		msg := "SQM 参数无效"
+		msg := "invalid SQM parameters"
 		switch {
 		case errors.Is(err, ErrSQMInvalidDown):
-			msg = "下行带宽无效"
+			msg = "invalid download bandwidth"
 		case errors.Is(err, ErrSQMInvalidMode):
-			msg = "无效模式"
+			msg = "invalid mode"
 		case errors.Is(err, ErrSQMInvalidUp):
-			msg = "上行带宽无效"
+			msg = "invalid upload bandwidth"
 		}
 		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, msg)
 		return
@@ -372,14 +372,14 @@ func ApplySQM(w http.ResponseWriter, r *http.Request, mode string, down, up int,
 		return
 	}
 	if !CleanUCI("sqm", d.UCIExecOutput) {
-		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "存在未提交的 SQM 配置")
+		httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "there is uncommitted SQM configuration")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
 	after, err := StageUCI(ctx, "sqm", before, opsList, d.UCIExecRun)
 	if err != nil {
-		httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "SQM 预检失败")
+		httpx.WriteAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "SQM preflight failed")
 		return
 	}
 	old, next := SQMServicePlan(cur, mode, boot)

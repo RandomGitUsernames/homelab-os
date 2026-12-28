@@ -2,6 +2,7 @@ package traffic
 
 import (
 	"context"
+	"homelab-agent/internal/homezone"
 	"io"
 	"net/http"
 	"net/netip"
@@ -18,7 +19,7 @@ import (
 	"homelab-agent/internal/model"
 )
 
-var cstZone = time.FixedZone("Asia/Shanghai", 8*3600)
+var cstZone = homezone.Zone
 
 // DirectFlowKey identifies a TCP/UDP 5-tuple for gateway-direct conntrack deduplication.
 type DirectFlowKey struct {

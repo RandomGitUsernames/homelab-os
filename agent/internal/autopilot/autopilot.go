@@ -2,6 +2,7 @@ package autopilot
 
 import (
 	"context"
+	"homelab-agent/internal/homezone"
 	"io"
 	"log"
 	"net/http"
@@ -58,7 +59,7 @@ const (
 	WanISPCacheTTL = 24 * time.Hour
 )
 
-var cstZone = time.FixedZone("Asia/Shanghai", 8*3600)
+var cstZone = homezone.Zone
 
 var backoffSteps = []time.Duration{
 	5 * time.Minute,

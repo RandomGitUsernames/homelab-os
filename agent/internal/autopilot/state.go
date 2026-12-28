@@ -129,7 +129,7 @@ func (e *Engine) reserveBudgetLocked(hostID string, estimate int64) bool {
 	if e.budgetPersistErr != "" {
 		// P1-H: Retry disk persistence once so recovery after transient disk issue is automatic!
 		if err := e.savePersistedLocked(); err != nil {
-			e.budgetPersistErr = "月探测流量持久化失败，已暂停新增带宽探测: " + err.Error()
+			e.budgetPersistErr = "monthly probe traffic persistence failed, new bandwidth probing paused: " + err.Error()
 			return false
 		}
 		e.budgetPersistErr = ""
@@ -164,7 +164,7 @@ func (e *Engine) reconcileBudgetAndPersistLocked(hostID string, reserved, actual
 		st.MonthlyBytes += actual
 	}
 	if err := e.savePersistedLocked(); err != nil {
-		e.budgetPersistErr = "月探测流量持久化失败，已暂停新增带宽探测: " + err.Error()
+		e.budgetPersistErr = "monthly probe traffic persistence failed, new bandwidth probing paused: " + err.Error()
 	} else {
 		e.budgetPersistErr = ""
 	}
@@ -335,7 +335,7 @@ func (e *Engine) SetMode(mode string) error {
 			Target:  "Autopilot",
 			From:    prev,
 			To:      mode,
-			Reason:  "用户手动切换托管模式",
+			Reason:  "the user manually switched the management mode",
 			Applied: true,
 		})
 		e.savePersistedBestEffortLocked()
@@ -389,7 +389,7 @@ func (e *Engine) SetLaneLock(laneID string, locked bool) error {
 	e.appendEventLocked(DecisionEvent{
 		Kind:    "override",
 		Target:  ls.GroupName,
-		Reason:  map[bool]string{true: "用户锁定该车道，暂停自动切换", false: "用户解锁该车道，恢复自动托管"}[locked],
+		Reason:  map[bool]string{true: "the user locked the lane, auto-switching paused", false: "the user unlocked the lane, automatic management resumed"}[locked],
 		Applied: true,
 	})
 	e.savePersistedBestEffortLocked()
@@ -427,7 +427,7 @@ func (e *Engine) applyExternalSelectLocked(groupName, selected string) {
 				Kind:    "override",
 				Target:  groupName,
 				To:      selected,
-				Reason:  "检测到手动切组，自动暂停该车道托管",
+				Reason:  "a manual group switch was detected, auto-management for that lane is paused",
 				Applied: true,
 			})
 			e.savePersistedBestEffortLocked()
@@ -459,7 +459,7 @@ func (e *Engine) applyExternalSelectLocked(groupName, selected string) {
 				Kind:    "override",
 				Target:  groupName,
 				To:      selected,
-				Reason:  "检测到手动切换主机协议，已保护该主机不自动切回",
+				Reason:  "a manual host-protocol switch was detected, that host is protected from automatic switch-back",
 				Applied: true,
 			})
 			e.savePersistedBestEffortLocked()

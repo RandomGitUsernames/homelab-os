@@ -52,10 +52,10 @@ func TestClientModelFollowsMACAndSurvivesRename(t *testing.T) {
 		t.Fatal("an unconfigured gateway should use fallback detection")
 	}
 	path := filepath.Join(dir, "client-models.json")
-	writeFixture(t, path, `{"02-01-02-03-04-af":" 美的干衣机 ","not-an-address":"ignored"}`)
+	writeFixture(t, path, `{"02-01-02-03-04-af":" Midea dryer ","not-an-address":"ignored"}`)
 	models := loadClientModels(dir)
 	const mac = "02:01:02:03:04:AF"
-	if len(models) != 1 || models[mac] != "美的干衣机" {
+	if len(models) != 1 || models[mac] != "Midea dryer" {
 		t.Fatal("model normalization failed")
 	}
 	ip := filepath.Join(dir, "ip")
@@ -63,18 +63,18 @@ func TestClientModelFollowsMACAndSurvivesRename(t *testing.T) {
 	if err := os.Chmod(ip, 0700); err != nil {
 		t.Fatal(err)
 	}
-	a := &Agent{life: agentLifecycle{cfg: Config{DataDir: dir}}, clients: agentClientIdentity{clientModels: models, aliases: map[string]string{mac: "原名"}}}
-	for _, name := range []string{"原名", "新别名"} {
+	a := &Agent{life: agentLifecycle{cfg: Config{DataDir: dir}}, clients: agentClientIdentity{clientModels: models, aliases: map[string]string{mac: "original name"}}}
+	for _, name := range []string{"original name", "新别名"} {
 		if err := a.setClientAlias(mac, name); err != nil {
 			t.Fatal(err)
 		}
 		found := false
 		for _, client := range a.readClients(nil) {
 			if client.MAC == mac {
-				found = client.Model == "美的干衣机" && client.Alias == name
+				found = client.Model == "Midea dryer" && client.Alias == name
 			}
 		}
-		if !found || loadClientModels(dir)[mac] != "美的干衣机" {
+		if !found || loadClientModels(dir)[mac] != "Midea dryer" {
 			t.Fatal("editing a name changed the hardware identity")
 		}
 	}

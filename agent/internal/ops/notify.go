@@ -37,8 +37,8 @@ var (
 	botTokenRe           = regexp.MustCompile(`^[0-9]+:[A-Za-z0-9_-]+$`)
 	chatIDRe             = regexp.MustCompile(`^(-?[0-9]+|@[a-zA-Z0-9_]+)$`)
 	notifyCGNATPrefix    = netip.MustParsePrefix("100.64.0.0/10")
-	ErrNotifyInput       = errors.New("通知配置无效")
-	ErrNotifyUnavailable = errors.New("通知配置暂不可读，未保存")
+	ErrNotifyInput       = errors.New("invalid notification configuration")
+	ErrNotifyUnavailable = errors.New("the notification configuration is temporarily unreadable, not saved")
 )
 
 func NotifyPath(dataDir string, installedRouter bool, isSpinning func(string) bool) string {
@@ -61,9 +61,9 @@ func (h *DiskHeat) Observe(n *Notifier, alias string, temp float64) {
 		return
 	}
 	*h = hot
-	label := "磁盘温度恢复"
+	label := "disk temperature recovered"
 	if hot {
-		label = "磁盘温度超阈值"
+		label = "disk temperature above threshold"
 	}
 	n.Publish("temperature", alias, label, alias)
 }
@@ -73,7 +73,7 @@ type FailureStreak uint8
 func (f *FailureStreak) Observe(n *Notifier, key, alias string, ok bool) {
 	if ok {
 		if *f == 3 {
-			n.Publish("collection", key, "采集已恢复", alias)
+			n.Publish("collection", key, "collection recovered", alias)
 		}
 		*f = 0
 		return
@@ -81,7 +81,7 @@ func (f *FailureStreak) Observe(n *Notifier, key, alias string, ok bool) {
 	if *f < 3 {
 		(*f)++
 		if *f == 3 {
-			n.Publish("collection", key, "采集连续失败", alias)
+			n.Publish("collection", key, "consecutive collection failures", alias)
 		}
 	}
 }
@@ -124,7 +124,7 @@ func ListenForRestores(ctx context.Context, path string, n *Notifier) {
 		}
 		if nr == 32 {
 			if _, err := hex.DecodeString(string(buf[:nr])); err == nil {
-				n.Publish("rollback", string(buf[:nr]), "配置已自动回滚", "")
+				n.Publish("rollback", string(buf[:nr]), "the configuration was rolled back automatically", "")
 			}
 		}
 	}
@@ -380,7 +380,7 @@ func (n *Notifier) Deliver(ctx context.Context, e QueuedNotice) {
 			req.Header.Set("Content-Type", "application/json")
 			resp, err := n.client.Do(req)
 			if err != nil {
-				result.Channels[channel] = "发送失败"
+				result.Channels[channel] = "send failed"
 				continue
 			}
 			status := resp.StatusCode
@@ -390,11 +390,11 @@ func (n *Notifier) Deliver(ctx context.Context, e QueuedNotice) {
 			}
 			resp.Body.Close() // Never log a remote response or an error containing the URL.
 			if channel == "telegram" && status >= 200 && status < 300 && (err != nil || !bot.OK) {
-				result.Channels[channel] = "Telegram 未确认"
+				result.Channels[channel] = "Telegram not confirmed"
 				return
 			}
 			if status >= 200 && status < 300 {
-				result.Channels[channel] = "已发送"
+				result.Channels[channel] = "sent"
 				return
 			}
 			result.Channels[channel] = fmt.Sprintf("HTTP %d", status)
@@ -442,17 +442,17 @@ type NotifyUpdate struct {
 
 // noticeEnglish covers every label passed to Publish. Records keep the Chinese label.
 var noticeEnglish = map[string]string{
-	"WAN 断线":           "WAN down",
-	"WAN 已恢复":          "WAN recovered",
-	"公网地址变化":           "Public IP changed",
-	"磁盘温度恢复":           "Disk temperature back to normal",
-	"磁盘温度超阈值":          "Disk temperature too high",
-	"采集已恢复":            "Collection recovered",
-	"采集连续失败":           "Repeated collection failures",
-	"配置已自动回滚":          "Config was auto-reverted",
-	"测试通知":             "Test notification",
-	"发现未确认设备":          "Unconfirmed device found",
-	"发现使用私有 MAC 的陌生设备": "Unknown device with a private MAC found",
+	"WAN disconnected":                                "WAN down",
+	"WAN recovered":                                   "WAN recovered",
+	"public address changed":                          "Public IP changed",
+	"disk temperature recovered":                      "Disk temperature back to normal",
+	"disk temperature above threshold":                "Disk temperature too high",
+	"collection recovered":                            "Collection recovered",
+	"consecutive collection failures":                 "Repeated collection failures",
+	"the configuration was rolled back automatically": "Config was auto-reverted",
+	"Test notification":                               "Test notification",
+	"found an unconfirmed device":                     "Unconfirmed device found",
+	"found an unknown device using a private MAC":     "Unknown device with a private MAC found",
 }
 
 func (c *NotifyConfig) localized(label string) string {
@@ -519,7 +519,7 @@ func (n *Notifier) Save(u NotifyUpdate) error {
 
 func DecodePanelBody(w http.ResponseWriter, r *http.Request, v any, limit int64) bool {
 	if err := httpx.DecodeJSONBody(w, r, v, limit); err != nil {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeInvalidJSON, "请求格式无效")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeInvalidJSON, "invalid request format")
 		return false
 	}
 	return true
@@ -535,14 +535,14 @@ type NotifyRouteDeps struct {
 func RegisterNotifyRoutes(mux *http.ServeMux, d NotifyRouteDeps) {
 	mux.HandleFunc("GET /api/v1/notify", func(w http.ResponseWriter, r *http.Request) {
 		if d.Notifier == nil {
-			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "通知配置不可用")
+			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "notification configuration unavailable")
 			return
 		}
 		httpx.WriteJSON(w, d.Notifier.Status())
 	})
 	mux.HandleFunc("POST /api/v1/notify", func(w http.ResponseWriter, r *http.Request) {
 		if d.Notifier == nil {
-			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "通知配置不可用")
+			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "notification configuration unavailable")
 			return
 		}
 		var u NotifyUpdate
@@ -553,17 +553,17 @@ func RegisterNotifyRoutes(mux *http.ServeMux, d NotifyRouteDeps) {
 			log.Printf("notify save failed: %v", err)
 			switch {
 			case errors.Is(err, ErrNotifyInput):
-				httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "通知配置无效")
+				httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid notification configuration")
 			case errors.Is(err, ErrNotifyUnavailable):
-				httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "通知配置暂不可读，未保存")
+				httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "the notification configuration is temporarily unreadable, not saved")
 			default:
-				httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "通知配置保存失败")
+				httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "failed to save the notification configuration")
 			}
 			return
 		}
 		cur := d.Notifier.config.Load()
 		if d.RecordAudit != nil {
-			d.RecordAudit("operation", "notice", "更新通知配置", map[string]string{
+			d.RecordAudit("operation", "notice", "update notification configuration", map[string]string{
 				"enabled":  fmt.Sprintf("%t", cur.Enabled),
 				"webhook":  fmt.Sprintf("%t", cur.Webhook != ""),
 				"telegram": fmt.Sprintf("%t", cur.Token != ""),
@@ -574,26 +574,26 @@ func RegisterNotifyRoutes(mux *http.ServeMux, d NotifyRouteDeps) {
 	})
 	mux.HandleFunc("POST /api/v1/notify/test", func(w http.ResponseWriter, r *http.Request) {
 		if d.Notifier == nil {
-			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "通知配置不可用")
+			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "notification configuration unavailable")
 			return
 		}
 		cur := d.Notifier.config.Load()
 		if cur != nil && cur.Webhook != "" {
 			if err := ValidateWebhookURL(cur.Webhook); err != nil {
 				log.Printf("notify test webhook validation failed: %v", err)
-				httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "通知配置无效")
+				httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid notification configuration")
 				return
 			}
 		}
-		if !d.Notifier.Publish("test", "", "测试通知", "") {
-			httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "请先配置通知通道")
+		if !d.Notifier.Publish("test", "", "Test notification", "") {
+			httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "please configure a notification channel first")
 			return
 		}
 		if d.RecordAudit != nil {
-			d.RecordAudit("operation", "info", "发送测试通知", map[string]string{"client": httpx.ClientIP(r)})
+			d.RecordAudit("operation", "info", "send test notification", map[string]string{"client": httpx.ClientIP(r)})
 		}
 		if d.SetAuditOutcome != nil {
-			d.SetAuditOutcome(r.Context(), "已加入队列", "info")
+			d.SetAuditOutcome(r.Context(), "queued", "info")
 		}
 		httpx.WriteJSONStatus(w, http.StatusAccepted, map[string]bool{"queued": true})
 	})

@@ -136,7 +136,7 @@ export function sortOptionsForGroup(
     const da = nodeMap.get(a)?.latencyMs || 99999;
     const db = nodeMap.get(b)?.latencyMs || 99999;
     if (da !== db) return da - db;
-    return a.localeCompare(b, "zh-CN");
+    return a.localeCompare(b, "en");
   });
 }
 

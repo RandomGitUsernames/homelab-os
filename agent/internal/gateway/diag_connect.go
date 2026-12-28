@@ -200,7 +200,7 @@ func diagBytes(n int64) string {
 func Diagnose(f DiagFacts) DiagReport {
 	who := f.Name
 	if who == "" {
-		who = "该设备"
+		who = "this device"
 	}
 	var steps []DiagStep
 	if f.Domain != "" {
@@ -227,53 +227,53 @@ func diagnoseDNSStep(f DiagFacts, who string) DiagStep {
 	d := f.DNS
 	switch {
 	case d.OtherOnly:
-		s.Status, s.Summary = "none", who+"近期没有查询该域名"
+		s.Status, s.Summary = "none", who+" this domain has not been queried recently"
 	case !d.Available:
-		s.Status, s.Summary = "none", "查询日志不可读"
+		s.Status, s.Summary = "none", "query log unreadable"
 	case d.Queries == 0:
-		s.Status, s.Summary = "none", "近期没有该域名的查询"
+		s.Status, s.Summary = "none", "no recent queries for this domain"
 	case d.NXDomain:
-		s.Status, s.Summary = "bad", "域名不存在"
+		s.Status, s.Summary = "bad", "domain not found"
 	case d.Blocked:
-		s.Status, s.Summary = "bad", "被解析为空地址"
+		s.Status, s.Summary = "bad", "resolved to an empty address"
 	case len(d.Answers) == 0:
-		s.Status, s.Summary = "warn", "有查询，未见应答"
+		s.Status, s.Summary = "warn", "queries seen, no responses"
 	case d.FakeIP:
-		s.Status, s.Summary = "ok", "已由代理接管解析"
+		s.Status, s.Summary = "ok", "resolution taken over by the proxy"
 	default:
-		s.Status, s.Summary = "ok", "解析正常"
+		s.Status, s.Summary = "ok", "Resolution normal"
 	}
 	if d.Queries > 0 {
 		from, got := "", ""
 		if d.OtherOnly {
-			from = "其他设备"
+			from = "Other devices"
 		}
 		switch {
 		case d.NXDomain:
-			got = "域名不存在"
+			got = "domain not found"
 		case d.Blocked:
-			got = "空地址"
+			got = "empty address"
 		case len(d.Answers) > 0:
-			got = "应答 " + strings.Join(d.Answers, " / ")
+			got = "Replies " + strings.Join(d.Answers, " / ")
 		}
-		s.Evidence = append(s.Evidence, fmt.Sprintf("%s查询 %d 次，最近 %s", from, d.Queries, d.LastAt))
+		s.Evidence = append(s.Evidence, fmt.Sprintf("%s queried %d time(s), most recent %s", from, d.Queries, d.LastAt))
 		if got != "" && (d.OtherOnly || len(d.Answers) > 0) {
-			s.Evidence = append(s.Evidence, from+got)
+			s.Evidence = append(s.Evidence, from+" "+got)
 		}
 	}
 	return s
 }
 
 func diagnoseProxyStep(f DiagFacts) (DiagStep, bool) {
-	p := DiagStep{ID: "proxy", Title: "代理"}
+	p := DiagStep{ID: "proxy", Title: "Proxy"}
 	rejected := false
 	switch {
 	case !f.MihomoOnline:
-		p.Status, p.Summary = "bad", "Mihomo 未响应"
+		p.Status, p.Summary = "bad", "Mihomo not responding"
 	case len(f.Conns) == 0:
-		p.Status, p.Summary = "none", "没有匹配的实时连接"
+		p.Status, p.Summary = "none", "no matching live connections"
 	default:
-		p.Status, p.Summary = "ok", fmt.Sprintf("%d 条实时连接", f.ConnTotal)
+		p.Status, p.Summary = "ok", fmt.Sprintf("%d live connections", f.ConnTotal)
 		for _, c := range f.Conns {
 			exit := strings.Join(c.Chain, " ← ")
 			leaf := ""
@@ -291,29 +291,29 @@ func diagnoseProxyStep(f DiagFacts) (DiagStep, bool) {
 			if c.Payload != "" {
 				rule += "(" + c.Payload + ")"
 			}
-			p.Evidence = append(p.Evidence, fmt.Sprintf("%s / %s / %s / 上 %s 下 %s", target, rule, exit, diagBytes(c.Up), diagBytes(c.Down)))
+			p.Evidence = append(p.Evidence, fmt.Sprintf("%s / %s / %s / up %s down %s", target, rule, exit, diagBytes(c.Up), diagBytes(c.Down)))
 		}
 		if rejected {
-			p.Status, p.Summary = "bad", "命中拒绝规则"
+			p.Status, p.Summary = "bad", "hit a deny rule"
 		}
 	}
 	return p, rejected
 }
 
 func diagnoseControlStep(f DiagFacts) DiagStep {
-	c := DiagStep{ID: "control", Title: "设备管控"}
+	c := DiagStep{ID: "control", Title: "Device control"}
 	switch {
 	case f.Ctl == ctlModePause && f.EmergencySec > 0, f.Ctl == ctlModeLAN && f.EmergencySec > 0:
-		c.Status, c.Summary = "warn", fmt.Sprintf("限制已临时解除，剩余 %d 分钟", (f.EmergencySec+59)/60)
+		c.Status, c.Summary = "warn", fmt.Sprintf("the restriction was temporarily lifted, %d minutes remaining", (f.EmergencySec+59)/60)
 	case f.Ctl == ctlModePause:
-		c.Status, c.Summary = "bad", "已暂停上网"
+		c.Status, c.Summary = "bad", "internet paused"
 	case f.Ctl == ctlModeLAN:
-		c.Status, c.Summary = "bad", "仅留内网"
+		c.Status, c.Summary = "bad", "LAN only"
 	default:
-		c.Status, c.Summary = "ok", "未限制"
+		c.Status, c.Summary = "ok", "Unrestricted"
 	}
 	if !f.Online {
-		c.Evidence = append(c.Evidence, "设备当前离线")
+		c.Evidence = append(c.Evidence, "the device is currently offline")
 	}
 	if f.IP != "" {
 		c.Evidence = append(c.Evidence, f.IP+" / "+f.MAC)
@@ -322,18 +322,18 @@ func diagnoseControlStep(f DiagFacts) DiagStep {
 }
 
 func diagnoseEgressStep(f DiagFacts) DiagStep {
-	e := DiagStep{ID: "egress", Title: "出口"}
+	e := DiagStep{ID: "egress", Title: "Egress"}
 	switch {
 	case f.WanKnown && !f.WanOnline:
-		e.Status, e.Summary = "bad", "WAN 离线"
+		e.Status, e.Summary = "bad", "WAN offline"
 	case f.Node.Name != "" && f.Node.Known && f.Node.DelayMs == 0:
-		e.Status, e.Summary = "bad", f.Node.Name+" 最近一次测速超时"
+		e.Status, e.Summary = "bad", f.Node.Name+" last speed test timed out"
 	case f.Node.Name != "" && f.Node.Known:
 		e.Status, e.Summary = "ok", fmt.Sprintf("%s %d ms", f.Node.Name, f.Node.DelayMs)
 	case f.Node.Name != "":
-		e.Status, e.Summary = "none", f.Node.Name+" 暂无测速记录"
+		e.Status, e.Summary = "none", f.Node.Name+" no speed test records yet"
 	case f.WanKnown:
-		e.Status, e.Summary = "ok", "WAN 在线"
+		e.Status, e.Summary = "ok", "WAN online"
 	default:
 		e.Status, e.Summary = "none", "—"
 	}
@@ -349,31 +349,31 @@ func diagnoseVerdict(f DiagFacts, who string, rejected bool, egressStatus string
 	}
 	switch {
 	case limited && f.Ctl == ctlModePause:
-		return "bad", who + "已被暂停上网"
+		return "bad", who + " internet has been paused"
 	case limited:
-		return "bad", who + "仅留内网，无法访问外网"
+		return "bad", who + "LAN only, no internet access"
 	case f.WanKnown && !f.WanOnline:
-		return "bad", "WAN 离线，全屋外网不通"
+		return "bad", "WAN offline, no internet for the whole home"
 	case f.Domain != "" && dns.NXDomain:
-		return "bad", f.Domain + " 域名不存在"
+		return "bad", f.Domain + " domain not found"
 	case f.Domain != "" && dns.Blocked:
-		return "bad", f.Domain + " 被解析为空地址"
+		return "bad", f.Domain + " resolved to an empty address"
 	case !f.MihomoOnline:
-		return "bad", "代理内核未响应"
+		return "bad", "the proxy core is not responding"
 	case rejected:
-		return "bad", "被代理规则拒绝"
+		return "bad", "denied by a proxy rule"
 	case egressStatus == "bad":
-		return "bad", "出口节点 " + f.Node.Name + " 不可用"
+		return "bad", "Egress node " + f.Node.Name + " unavailable"
 	case f.HasDevice && !f.Online:
-		return "warn", who + "当前离线"
+		return "warn", who + "currently offline"
 	case f.Domain != "" && dns.Available && dns.Queries > 0 && len(dns.Answers) == 0:
-		return "warn", f.Domain + " 有查询但未见应答"
+		return "warn", f.Domain + " queries seen but no responses"
 	case len(f.Conns) > 0:
-		return "ok", "链路正常，流量经 " + strings.Join(f.Conns[0].Chain, " ← ")
+		return "ok", "the link is normal, traffic via " + strings.Join(f.Conns[0].Chain, " ← ")
 	case f.Domain != "" && dns.Queries == 0:
-		return "none", "近期没有访问 " + f.Domain + " 的记录"
+		return "none", "no recent access to " + f.Domain + " record(s)"
 	default:
-		return "ok", "未发现阻断"
+		return "ok", "no blocking found"
 	}
 }
 

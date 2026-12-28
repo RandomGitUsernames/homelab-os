@@ -83,15 +83,15 @@ func (h gatewayStorageRoutes) handleHDIdlePost(w http.ResponseWriter, r *http.Re
 		IdleMinutes int  `json:"idleMinutes"`
 	}
 	if err := decodeJSONBody(w, r, &req, 2048); err != nil {
-		writeDecodeJSONError(w, err, "请求参数格式错误")
+		writeDecodeJSONError(w, err, "invalid request parameter format")
 		return
 	}
 	if req.IdleMinutes < 1 || req.IdleMinutes > 240 {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "空闲休眠时间需在 1 到 240 分钟之间")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "the idle hibernation time must be 1 to 240 minutes")
 		return
 	}
 	if !installedRouter {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "仅限网关运行")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "runs on the gateway only")
 		return
 	}
 
@@ -100,12 +100,12 @@ func (h gatewayStorageRoutes) handleHDIdlePost(w http.ResponseWriter, r *http.Re
 	defer uciMu.Unlock()
 
 	if !cleanUCI("hd-idle") {
-		writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "存在未提交的 hd-idle 配置")
+		writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "there is uncommitted hd-idle configuration")
 		return
 	}
 	curSecs, err := h.deps.InventoryUCI(r.Context(), "hd-idle")
 	if err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "读取 hd-idle 配置失败")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "failed to read the hd-idle configuration")
 		return
 	}
 	curCfg := parseHDIdleUCI(curSecs)
@@ -132,7 +132,7 @@ func (h gatewayStorageRoutes) handleHDIdlePost(w http.ResponseWriter, r *http.Re
 	for _, c := range cmds {
 		if err := cmdRunTimeout(3*time.Second, c[0], c[1:]...); err != nil {
 			_ = cmdRunTimeout(2*time.Second, "uci", "revert", "hd-idle")
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存硬盘休眠策略失败")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to save the disk hibernation policy")
 			return
 		}
 	}
@@ -141,7 +141,7 @@ func (h gatewayStorageRoutes) handleHDIdlePost(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	h.deps.RecordAudit("operation", "notice", "更新机械盘休眠策略", map[string]string{
+	h.deps.RecordAudit("operation", "notice", "update HDD hibernation policy", map[string]string{
 		"action": "hd-idle", "enabled": enabledVal, "idleMinutes": strconv.Itoa(req.IdleMinutes), "client": requestClientIP(r),
 	})
 	secs, _ := h.deps.InventoryUCI(r.Context(), "hd-idle")
@@ -153,18 +153,18 @@ func (h gatewayStorageRoutes) handleHDIdlePost(w http.ResponseWriter, r *http.Re
 func applyHDIdleService(enabled bool) string {
 	if enabled {
 		if err := cmdRunTimeout(5*time.Second, "/etc/init.d/hd-idle", "enable"); err != nil {
-			return "休眠配置已保存，但设置开机自启失败"
+			return "hibernate configuration saved, but failed to enable boot autostart"
 		}
 		if err := cmdRunTimeout(8*time.Second, "/etc/init.d/hd-idle", "restart"); err != nil {
-			return "休眠配置已保存，但启动 hd-idle 服务失败"
+			return "hibernate configuration saved, but failed to start the hd-idle service"
 		}
 		return ""
 	}
 	if err := cmdRunTimeout(5*time.Second, "/etc/init.d/hd-idle", "stop"); err != nil {
-		return "休眠配置已保存，但停止 hd-idle 服务失败"
+		return "hibernate configuration saved, but failed to stop the hd-idle service"
 	}
 	if err := cmdRunTimeout(5*time.Second, "/etc/init.d/hd-idle", "disable"); err != nil {
-		return "休眠配置已保存，但取消开机自启失败"
+		return "hibernate configuration saved, but failed to disable boot autostart"
 	}
 	return ""
 }
@@ -258,19 +258,19 @@ func sambaAllowedVolumes(site *config.SiteConfig) (primary string, secondaries [
 func validateSambaPath(raw string, checkSymlinks bool) (string, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" || !strings.HasPrefix(s, "/") || strings.ContainsAny(s, "\x00\r\n'\"`") {
-		return "", errors.New("共享路径格式无效")
+		return "", errors.New("invalid share path format")
 	}
 	// Reject raw traversal before Clean normalizes it away.
 	for _, seg := range strings.Split(s, "/") {
 		if seg == ".." {
-			return "", errors.New("共享路径不允许包含上级目录跳转")
+			return "", errors.New("the share path must not contain parent-directory traversal")
 		}
 	}
 	clean := filepath.Clean(s)
 	site := activeSite()
 	primary, secondaries := sambaAllowedVolumes(site)
 	if primary == "" && len(secondaries) == 0 {
-		return "", errors.New("未配置可用存储卷，请在 site.json 中配置 storageMounts 或 driveRoots")
+		return "", errors.New("no usable storage volume configured, please configure storageMounts or driveRoots in site.json")
 	}
 	allowedPrimary := primary != "" && strings.HasPrefix(clean, primary+"/")
 	allowedSecondary := false
@@ -281,7 +281,7 @@ func validateSambaPath(raw string, checkSymlinks bool) (string, error) {
 		}
 	}
 	if !allowedPrimary && !allowedSecondary {
-		return "", errors.New("共享路径仅限已配置的主存储卷子目录或数据存储卷")
+		return "", errors.New("the share path is limited to subdirectories of the configured primary storage volume or data volumes")
 	}
 	var blockedPrefixes []string
 	if primary != "" {
@@ -299,18 +299,18 @@ func validateSambaPath(raw string, checkSymlinks bool) (string, error) {
 	}
 	for _, bp := range blockedPrefixes {
 		if clean == bp || strings.HasPrefix(clean, bp+"/") {
-			return "", errors.New("该路径属于系统服务目录，禁止作为共享目录")
+			return "", errors.New("this path belongs to a system service directory, it cannot be used as a share directory")
 		}
 	}
 	// Only resolve symlinks on the primary NVMe volume (never stat secondary/SATA to avoid waking the disk).
 	if checkSymlinks && allowedPrimary {
 		if resolved, err := filepath.EvalSymlinks(clean); err == nil {
 			if !strings.HasPrefix(resolved, primary+"/") {
-				return "", errors.New("共享路径符号链接越界")
+				return "", errors.New("the share path symlink escapes the allowed root")
 			}
 			for _, bp := range blockedPrefixes {
 				if resolved == bp || strings.HasPrefix(resolved, bp+"/") {
-					return "", errors.New("共享路径指向受保护的系统服务目录")
+					return "", errors.New("the share path points to a protected system service directory")
 				}
 			}
 		}
@@ -324,12 +324,12 @@ func validateSambaUsers(raw string) (string, error) {
 		return "", nil
 	}
 	if len(fields) > 8 {
-		return "", errors.New("单条共享最多指定 8 个用户")
+		return "", errors.New("a single share can specify at most 8 users")
 	}
 	cleaned := make([]string, 0, len(fields))
 	for _, f := range fields {
 		if !sambaUserRe.MatchString(f) {
-			return "", fmt.Errorf("用户名 %q 格式无效", f)
+			return "", fmt.Errorf("invalid username format %q", f)
 		}
 		if !slices.Contains(cleaned, f) {
 			cleaned = append(cleaned, f)
@@ -350,7 +350,7 @@ func findSambaShare(existing []sambaShareItem, id string) (sambaShareItem, bool)
 func (h gatewayStorageRoutes) handleSambaSharesGet(w http.ResponseWriter, r *http.Request) {
 	secs, err := h.deps.InventoryUCI(r.Context(), "samba4")
 	if err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "Samba 配置读取失败")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "failed to read the Samba configuration")
 		return
 	}
 	writeJSON(w, map[string]any{"shares": extractSambaShares(secs)})
@@ -359,7 +359,7 @@ func (h gatewayStorageRoutes) handleSambaSharesGet(w http.ResponseWriter, r *htt
 func (h gatewayStorageRoutes) handleSambaSharesPost(w http.ResponseWriter, r *http.Request) {
 	var req sambaShareReq
 	if err := decodeJSONBody(w, r, &req, 8192); err != nil {
-		writeDecodeJSONError(w, err, "请求参数格式错误")
+		writeDecodeJSONError(w, err, "invalid request parameter format")
 		return
 	}
 
@@ -368,11 +368,11 @@ func (h gatewayStorageRoutes) handleSambaSharesPost(w http.ResponseWriter, r *ht
 		targetKey = strings.TrimSpace(req.Name)
 	}
 	if !h.deps.Confirmed(r, "samba.write", req.Action+":"+targetKey) {
-		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "需要二次确认")
+		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "re-confirmation required")
 		return
 	}
 	if !installedRouter {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "仅限网关运行")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "runs on the gateway only")
 		return
 	}
 
@@ -381,12 +381,12 @@ func (h gatewayStorageRoutes) handleSambaSharesPost(w http.ResponseWriter, r *ht
 	defer uciMu.Unlock()
 
 	if !cleanUCI("samba4") {
-		writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "存在未提交的 Samba 配置")
+		writeAPIError(w, http.StatusConflict, httpx.CodeConflict, "there is uncommitted Samba configuration")
 		return
 	}
 	secs, err := h.deps.InventoryUCI(r.Context(), "samba4")
 	if err != nil {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "Samba 配置读取失败")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "failed to read the Samba configuration")
 		return
 	}
 	existing := extractSambaShares(secs)
@@ -402,7 +402,7 @@ func (h gatewayStorageRoutes) handleSambaSharesPost(w http.ResponseWriter, r *ht
 	case "delete":
 		cmds, status, errMsg = buildSambaDeleteCmds(req, existing)
 	default:
-		status, errMsg = http.StatusBadRequest, "无效操作类型"
+		status, errMsg = http.StatusBadRequest, "invalid operation type"
 	}
 	if errMsg != "" {
 		writeAPIError(w, status, apiErrorCodeForStatus(status), errMsg)
@@ -417,21 +417,21 @@ func (h gatewayStorageRoutes) handleSambaSharesPost(w http.ResponseWriter, r *ht
 				continue
 			}
 			_ = cmdRunTimeout(2*time.Second, "uci", "revert", "samba4")
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存 Samba 配置失败")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to save the Samba configuration")
 			return
 		}
 	}
 	if err := cmdRunTimeout(8*time.Second, "/etc/init.d/samba4", "reload"); err != nil {
 		if rerr := cmdRunTimeout(10*time.Second, "/etc/init.d/samba4", "restart"); rerr != nil {
-			h.deps.RecordAudit("operation", "warn", "Samba 配置已保存但服务重载失败", map[string]string{
+			h.deps.RecordAudit("operation", "warn", "Samba configuration saved but the service reload failed", map[string]string{
 				"action": req.Action, "target": targetKey, "client": requestClientIP(r),
 			})
-			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "Samba 配置已保存，但服务重载失败，请检查服务状态")
+			writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "Samba configuration saved, but the service reload failed, please check the service status")
 			return
 		}
 	}
 
-	h.deps.RecordAudit("operation", "notice", "更新 Samba 局域网共享", map[string]string{
+	h.deps.RecordAudit("operation", "notice", "update Samba LAN shares", map[string]string{
 		"action": req.Action, "target": targetKey, "client": requestClientIP(r),
 	})
 	nextSecs, _ := h.deps.InventoryUCI(r.Context(), "samba4")
@@ -441,7 +441,7 @@ func (h gatewayStorageRoutes) handleSambaSharesPost(w http.ResponseWriter, r *ht
 func buildSambaUpsertCmds(req sambaShareReq, existing []sambaShareItem) ([][]string, int, string) {
 	name := strings.TrimSpace(req.Name)
 	if !sambaNameRe.MatchString(name) {
-		return nil, http.StatusBadRequest, "共享名称仅支持字母、数字、点、下划线和连字符（1 到 32 位）"
+		return nil, http.StatusBadRequest, "the share name supports only letters, digits, dots, underscores and hyphens (1 to 32 characters)"
 	}
 	cleanPath, err := validateSambaPath(req.Path, true)
 	if err != nil {
@@ -452,16 +452,16 @@ func buildSambaUpsertCmds(req sambaShareReq, existing []sambaShareItem) ([][]str
 		return nil, http.StatusBadRequest, err.Error()
 	}
 	if !req.GuestOk && users == "" {
-		return nil, http.StatusBadRequest, "非访客共享必须指定允许访问的用户名"
+		return nil, http.StatusBadRequest, "a non-guest share must specify the allowed usernames"
 	}
 
 	secID := ""
 	if req.Action == "update" {
 		if !uciSecIDRe.MatchString(req.ID) {
-			return nil, http.StatusBadRequest, "无效的共享标识"
+			return nil, http.StatusBadRequest, "invalid share identifier"
 		}
 		if _, ok := findSambaShare(existing, req.ID); !ok {
-			return nil, http.StatusNotFound, "共享目录不存在"
+			return nil, http.StatusNotFound, "the share directory does not exist"
 		}
 		secID = req.ID
 	} else {
@@ -473,12 +473,12 @@ func buildSambaUpsertCmds(req sambaShareReq, existing []sambaShareItem) ([][]str
 			}
 		}
 		if secID == "" {
-			return nil, http.StatusInternalServerError, "无法分配共享标识"
+			return nil, http.StatusInternalServerError, "cannot allocate a share identifier"
 		}
 	}
 	for _, other := range existing {
 		if other.ID != secID && strings.EqualFold(other.Name, name) {
-			return nil, http.StatusConflict, "已存在同名共享目录"
+			return nil, http.StatusConflict, "a share directory with the same name already exists"
 		}
 	}
 
@@ -516,10 +516,10 @@ func buildSambaUpsertCmds(req sambaShareReq, existing []sambaShareItem) ([][]str
 
 func buildSambaDeleteCmds(req sambaShareReq, existing []sambaShareItem) ([][]string, int, string) {
 	if !uciSecIDRe.MatchString(req.ID) {
-		return nil, http.StatusBadRequest, "无效的共享标识"
+		return nil, http.StatusBadRequest, "invalid share identifier"
 	}
 	if _, ok := findSambaShare(existing, req.ID); !ok {
-		return nil, http.StatusNotFound, "共享目录不存在"
+		return nil, http.StatusNotFound, "the share directory does not exist"
 	}
 	return [][]string{{"uci", "delete", "samba4." + req.ID}}, http.StatusOK, ""
 }

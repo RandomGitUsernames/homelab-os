@@ -88,6 +88,10 @@ func inventoryConfig(data []byte, pkg string) ([]inventorySection, bool) {
 }
 
 func (g gatewayBridge) inventoryCommand(ctx context.Context, name string, args ...string) ([]byte, error) {
+	if splitGateway() {
+		// Device inventory reads the gateway's uci/ubus/neigh state, not the app host's.
+		return runGatewayTool(ctx, name, args, 4*time.Second)
+	}
 	t := g.a.toolbox()
 	select {
 	case t.inventorySlot <- struct{}{}:
@@ -105,7 +109,7 @@ func (g gatewayBridge) inventoryUCI(ctx context.Context, pkg string) ([]inventor
 	}
 	secs, ok := inventoryConfig(data, pkg)
 	if !ok {
-		return nil, errors.New("UCI 配置无法解析")
+		return nil, errors.New("cannot parse the UCI configuration")
 	}
 	return secs, nil
 }

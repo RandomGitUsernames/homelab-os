@@ -28,10 +28,10 @@ type CaptureTemplate struct {
 }
 
 var CaptureTemplates = []CaptureTemplate{
-	{ID: "wan", Label: "WAN 出口"},
-	{ID: "lan-dns", Label: "LAN DNS 查询", Iface: "br-lan", Filter: []string{"port", "53"}},
-	{ID: "lan-dhcp", Label: "LAN DHCP 与邻居发现", Iface: "br-lan", Filter: []string{"port", "67", "or", "port", "68", "or", "arp", "or", "icmp6"}},
-	{ID: "device", Label: "指定设备", Iface: "br-lan", NeedIP: true},
+	{ID: "wan", Label: "WAN egress"},
+	{ID: "lan-dns", Label: "LAN DNS queries", Iface: "br-lan", Filter: []string{"port", "53"}},
+	{ID: "lan-dhcp", Label: "LAN DHCP and neighbor discovery", Iface: "br-lan", Filter: []string{"port", "67", "or", "port", "68", "or", "arp", "or", "icmp6"}},
+	{ID: "device", Label: "specified device", Iface: "br-lan", NeedIP: true},
 }
 
 func CaptureArgs(tpl CaptureTemplate, ip netip.Addr) []string {
@@ -114,7 +114,7 @@ func HandleCapture(w http.ResponseWriter, r *http.Request, d CaptureDeps) {
 		if id := r.URL.Query().Get("id"); id != "" {
 			name, data, ok := d.Store.Take(id)
 			if !ok {
-				httpx.WriteAPIError(w, http.StatusGone, httpx.CodeGone, "抓包已下载或已过期")
+				httpx.WriteAPIError(w, http.StatusGone, httpx.CodeGone, "the capture was downloaded or has expired")
 				return
 			}
 			w.Header().Set("Content-Type", "application/vnd.tcpdump.pcap")
@@ -145,7 +145,7 @@ func HandleCapture(w http.ResponseWriter, r *http.Request, d CaptureDeps) {
 		}
 	}
 	if tpl.ID == "" {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "未知抓包模板")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "unknown capture template")
 		return
 	}
 	var ip netip.Addr
@@ -155,47 +155,47 @@ func HandleCapture(w http.ResponseWriter, r *http.Request, d CaptureDeps) {
 		ip, err = netip.ParseAddr(body.IP)
 		known := d.IsKnownIP != nil && d.IsKnownIP(ip.String())
 		if err != nil || !ip.Is4() || !ip.IsPrivate() || !known {
-			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "只能选择当前在线的内网设备")
+			httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "only currently online LAN devices can be selected")
 			return
 		}
 		target += ":" + ip.String()
 	} else if body.IP != "" {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "该模板不接受地址")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "this template does not accept an address")
 		return
 	}
 	if d.Confirmed == nil || !d.Confirmed(r, "capture.start", target) {
-		httpx.WriteAPIError(w, http.StatusPreconditionRequired, httpx.CodePreconditionRequired, "抓包需要确认")
+		httpx.WriteAPIError(w, http.StatusPreconditionRequired, httpx.CodePreconditionRequired, "the capture requires confirmation")
 		return
 	}
 	if !TrySlot(d.Slot) {
-		WriteBusy(w, "已有抓包在进行")
+		WriteBusy(w, "a capture is already running")
 		return
 	}
 	defer func() { <-d.Slot }()
 	if tpl.Iface == "" {
 		if d.WanDevice == nil {
-			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "无法确定 WAN 接口")
+			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "cannot determine the WAN interface")
 			return
 		}
 		if tpl.Iface = d.WanDevice(); !RegexpIface(tpl.Iface) {
-			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "无法确定 WAN 接口")
+			httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "cannot determine the WAN interface")
 			return
 		}
 	}
 	if d.RecordAudit != nil {
-		d.RecordAudit("operation", "warn", "网关抓包 "+tpl.Label, map[string]string{"template": tpl.ID, "ip": body.IP, "client": httpx.ClientIP(r)})
+		d.RecordAudit("operation", "warn", "Gateway capture "+tpl.Label, map[string]string{"template": tpl.ID, "ip": body.IP, "client": httpx.ClientIP(r)})
 	}
 	out, err := d.Run(r.Context(), ToolCmd{Class: "capture", Name: "tcpdump", Args: CaptureArgs(tpl, ip), Timeout: CaptureTimeout, MaxOut: CaptureMaxBytes})
 	if r.Context().Err() != nil {
 		return
 	}
 	if err == ErrToolBusy {
-		WriteBusy(w, "已有抓包在进行")
+		WriteBusy(w, "a capture is already running")
 		return
 	}
 	if err == ErrToolUnavailable {
 		log.Printf("handleCapture tool unavailable: %v", err)
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "诊断任务环境不可用")
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "the diagnostic task environment is unavailable")
 		return
 	}
 	capped := err == ErrToolOverflow
@@ -203,7 +203,7 @@ func HandleCapture(w http.ResponseWriter, r *http.Request, d CaptureDeps) {
 		out, err = TrimPcap(out), nil
 	}
 	if err != nil && err != ErrToolTimeout || len(out) < 24 || len(out) > CaptureMaxBytes || !PcapMagic(out) {
-		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "抓包未取得数据")
+		httpx.WriteAPIError(w, http.StatusBadGateway, httpx.CodeBadGateway, "the capture obtained no data")
 		return
 	}
 	name := "homelab-" + tpl.ID + "-" + time.Now().In(cstZone).Format("20060102-150405") + ".pcap"

@@ -393,7 +393,7 @@ func TestInspectGuardAuditAndErrorPaths(t *testing.T) {
 		levels = append(levels, lvl)
 		summaries = append(summaries, sum)
 	})
-	if len(noted) != 2 || len(levels) != 1 || levels[0] != "warn" || !strings.Contains(summaries[0], "失败") {
+	if len(noted) != 2 || len(levels) != 1 || levels[0] != "warn" || !strings.Contains(summaries[0], "failed") {
 		t.Fatalf("unexpected audit action results: noted=%v levels=%v summaries=%v", noted, levels, summaries)
 	}
 

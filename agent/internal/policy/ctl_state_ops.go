@@ -44,7 +44,7 @@ func (c *ControlPlane) transact(ctx context.Context, op *Operator, mutate func(s
 		adds = adds || e.Phase == PhasePending
 	}
 	if adds && c.save(next) != nil {
-		return errors.New("限制未能记录，未执行")
+		return errors.New("the restriction could not be recorded, not executed")
 	}
 
 	if err := c.beginApply(ctx, epoch); err != nil {
@@ -76,7 +76,7 @@ func (c *ControlPlane) transact(ctx context.Context, op *Operator, mutate func(s
 			return err
 		}
 		if appliedErr != nil || !c.verifyLimit(context.WithoutCancel(ctx), *added) {
-			return c.rollback(ctx, epoch, prev, "新限制未能确认")
+			return c.rollback(ctx, epoch, prev, "the new restriction could not be confirmed")
 		}
 		next = next.clone()
 		for i := range next.Entries {
@@ -93,7 +93,7 @@ func (c *ControlPlane) transact(ctx context.Context, op *Operator, mutate func(s
 			return e
 		}
 		if err != nil {
-			return c.rollback(ctx, epoch, prev, "确认记录写入失败")
+			return c.rollback(ctx, epoch, prev, "failed to write the confirmation record")
 		}
 		c.settle(next, KernelSynced)
 		c.apply.Release()
@@ -159,7 +159,7 @@ func (c *ControlPlane) Expire() {
 		*next, _ = Prune(c.St, now)
 		return nil
 	}) == nil {
-		c.recordAudit("operation", "info", "限时设备限制到期自动解除", nil)
+		c.recordAudit("operation", "info", "time-limited device restrictions are lifted automatically when they expire", nil)
 	}
 }
 
@@ -191,7 +191,7 @@ func dropMAC(st *Persist, mac string) {
 func (c *ControlPlane) Restrict(ctx context.Context, op Operator, mac, mode string, seconds int64) error {
 	mac = UpperMAC(mac)
 	if mac == "" || (mode != ModePause && mode != ModeLAN) || seconds < 0 || seconds > 24*3600 {
-		return errors.New("无效参数")
+		return errors.New("invalid parameters")
 	}
 	if !c.Armed() {
 		if c.Runner == nil {
@@ -227,7 +227,7 @@ func (c *ControlPlane) Restrict(ctx context.Context, op Operator, mac, mode stri
 func (c *ControlPlane) Release(ctx context.Context, op Operator, mac string) error {
 	mac = UpperMAC(mac)
 	if mac == "" {
-		return errors.New("无效参数")
+		return errors.New("invalid parameters")
 	}
 	return c.transact(ctx, &op, func(st *Persist, _ int64) error { dropMAC(st, mac); return nil })
 }
@@ -242,7 +242,7 @@ func (c *ControlPlane) Emergency(ctx context.Context, op Operator, mac string) e
 func (c *ControlPlane) EmergencyFor(ctx context.Context, op Operator, mac string, seconds int64) error {
 	if mac != "" {
 		if mac = UpperMAC(mac); mac == "" {
-			return errors.New("无效参数")
+			return errors.New("invalid parameters")
 		}
 	}
 	if !c.Armed() {
@@ -262,7 +262,7 @@ func (c *ControlPlane) EmergencyFor(ctx context.Context, op Operator, mac string
 			}
 		}
 		if !hit {
-			return errors.New("没有受限设备")
+			return errors.New("no restricted devices")
 		}
 		for _, e := range st.Emergency {
 			if mac != "" && e.MAC != mac {
@@ -325,7 +325,7 @@ func (c *ControlPlane) Clear(ctx context.Context) (saved bool, err error) {
 		if !c.openKernel(kctx) {
 			c.setKernel(KernelUnknown)
 			c.apply.Release()
-			c.recordAudit("operation", "critical", "清空设备限制未能确认，内核状态未知", nil)
+			c.recordAudit("operation", "critical", "clearing device restrictions could not be confirmed, kernel state unknown", nil)
 			return false, ErrKernel
 		}
 		next.Guard = nil

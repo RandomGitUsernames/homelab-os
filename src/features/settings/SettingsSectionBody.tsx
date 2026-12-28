@@ -25,7 +25,6 @@ import { DnsObservePanel } from "../../components/observe/DnsObservePanel";
 import { errorText, getJSON, postJSON } from "../../components/tools/toolsApi";
 import { CapsuleSeg, OutlineSeg } from "../../components/v5/UniFiPrimitives";
 import { PRODUCT } from "../../lib/version";
-import { LanguageSetting } from "./LanguageSetting";
 import { AiAccessPanel } from "../../components/settings/AiAccessPanel";
 import { fmtKernel, type OtaStatus, type SettingKey } from "./SettingsNavConfig";
 
@@ -446,8 +445,6 @@ export function SettingsSectionBody({
             />
           )}
         </div>
-
-        <LanguageSetting compact={compact} />
 
         <div className="flex flex-wrap items-center justify-between gap-3 py-1 text-[length:var(--u5-fs-sm)]">
           <div>

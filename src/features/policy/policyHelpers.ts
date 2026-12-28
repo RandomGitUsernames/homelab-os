@@ -189,7 +189,7 @@ export function buildDeviceEntries(
       Number(isInfra(a.client)) - Number(isInfra(b.client)) ||
       Number(b.client.online) - Number(a.client.online) ||
       // Live data arrives in a changing order, so equal rows need a fixed one.
-      (a.client.alias || a.client.name).localeCompare(b.client.alias || b.client.name, "zh-CN") ||
+      (a.client.alias || a.client.name).localeCompare(b.client.alias || b.client.name, "en") ||
       a.mac.localeCompare(b.mac),
   );
   return items;

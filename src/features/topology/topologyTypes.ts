@@ -154,13 +154,14 @@ export function classifyDeviceCategory(c: Pick<ClientDevice, "kind" | "alias" | 
 export function formatClientLinkTag(c: ClientDevice): string {
   if (c.band === "wired" || c.uplinkNodeId === "router") return tr("有线 ETH");
   if (c.ssid) {
-    const bandSuffix = c.band === "5g" ? "5G" : c.band === "2.4g" ? "2.4G" : c.band === "iot" ? "IoT" : "";
+    const bandSuffix = c.band === "6g" ? "6G" : c.band === "5g" ? "5G" : c.band === "2.4g" ? "2.4G" : c.band === "iot" ? "IoT" : "";
     return bandSuffix && !c.ssid.toLowerCase().includes(bandSuffix.toLowerCase())
       ? `${c.ssid} ${bandSuffix}`
       : c.ssid;
   }
   if (c.band === "iot") return tr("IoT 专网");
   if (c.band === "2.4g") return "2.4G Wi-Fi";
+  if (c.band === "6g") return "6G Wi-Fi";
   if (c.band === "5g") return "5G Wi-Fi";
   if (c.band === "vpn") return "VPN";
   return c.uplinkLabel || tr("无线接入");
@@ -180,6 +181,9 @@ export function classifyLivingSsid(c: ClientDevice): { key: SsidBucketKey; label
   }
   if (c.band === "2.4g" || lower.includes("2.4")) {
     return { key: "band-24g", label: ssid ? `${ssid} (2.4G)` : "2.4 GHz Wi-Fi", badge: "2.4G", color: "var(--u5-ok)" };
+  }
+  if (c.band === "6g") {
+    return { key: "band-5g", label: ssid ? `${ssid} (6G)` : "6 GHz Wi-Fi", badge: "6G", color: "var(--u5-blue)" };
   }
   if (c.band === "5g") {
     return { key: "band-5g", label: ssid ? `${ssid} (5G)` : "5 GHz Wi-Fi", badge: "5G", color: "var(--u5-blue)" };

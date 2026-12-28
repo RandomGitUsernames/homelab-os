@@ -101,7 +101,7 @@ func TestGatewayCloseRejected(t *testing.T) {
 	r.Header.Set("Origin", "http://console.example")
 	w := httptest.NewRecorder()
 	a.routes().ServeHTTP(w, r)
-	if w.Code != 400 || !strings.Contains(w.Body.String(), "网关直连流由内核管理，不支持通过 Mihomo 断开") {
+	if w.Code != 400 || !strings.Contains(w.Body.String(), "gateway-direct flows are managed by the kernel, disconnecting via Mihomo is not supported") {
 		t.Fatal(w.Code, w.Body)
 	}
 }

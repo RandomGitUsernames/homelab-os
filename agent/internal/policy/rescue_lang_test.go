@@ -41,15 +41,16 @@ func TestRescuePageFollowsBrowserLanguage(t *testing.T) {
 				if han.MatchString(en.String()) || !strings.Contains(en.String(), `lang="en"`) {
 					t.Fatalf("Chinese left on the English page:\n%s", en.String())
 				}
-				if !strings.Contains(zh.String(), "HomeLab 恢复") {
+				if !strings.Contains(zh.String(), "HomeLab recovery") {
 					t.Fatal("Chinese page changed")
 				}
 			}
 		}
 	}
-	for zh, en := range rescueNotes {
-		if !han.MatchString(zh) || han.MatchString(en) {
-			t.Fatalf("bad note %q: %q", zh, en)
+	for _, en := range rescueNotes {
+		// English-only product: the English slot must never contain Han characters.
+		if han.MatchString(en) {
+			t.Fatalf("bad note %q", en)
 		}
 	}
 }

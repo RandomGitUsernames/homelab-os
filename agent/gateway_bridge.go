@@ -119,6 +119,10 @@ func newDNSObserver() *dnsObserver {
 }
 func NewDirectGatewayTracker() *DirectGatewayTracker {
 	in, obs := gw.NewDirectGatewayTracker(), newDNSObserver()
+	if splitGateway() {
+		// Flows are scanned from the SSH-mirrored gateway conntrack table on tmpfs.
+		in.ConntrackPath = remoteConntrackMirrorPath
+	}
 	in.DNSObs = obs.DNSObserver
 	g := &DirectGatewayTracker{in, in.NikkiConfigPath, in.DNSLogPath, in.ConntrackPath, in.MaxDNSLogBytes, in.BypassedMACs, in.LastNetRefresh, in.LastNikkiCheck, 0, 0, false, obs, &in.ConntrackSnap, in.LookupDomainLocked}
 	in.Attach(func() {
@@ -192,8 +196,12 @@ func (a *Agent) gwEnv() gw.Env {
 			s, e := g.inventoryUCI(c, p)
 			return toSecs(s), e
 		},
-		RunCmd:       g.inventoryCommand,
-		ReadLeases:   a.toolbox().readLeases,
+		RunCmd: g.inventoryCommand,
+		ReadLeases: func(path string) ([]byte, error) {
+			return gatewayAwareReadLeases(path, func(p string) ([]byte, error) {
+				return a.toolbox().readLeases(p)
+			})
+		},
 		AuditOutcome: setAuditOutcome,
 		AuditStore:   gw.Ptr(a.sub.audit, func(x *ClientAuditStore) *traffic.ClientAuditStore { return x.ClientAuditStore }),
 		Health:       gw.Ptr(a.sub.health, func(h *HealthHistory) *gw.HealthHistory { return h.HealthHistory }),
@@ -207,7 +215,7 @@ func (a *Agent) gwEnv() gw.Env {
 		BootID:          readTrim("/proc/sys/kernel/random/boot_id"),
 		VolumeReady:     func() bool { return routerVolumeReady(a.life.cfg.DataDir) },
 		RecordAudit:     a.recordAudit,
-		OnAddressChange: func() { a.sub.notify.publish("address", "wan", "公网地址变化", "") },
+		OnAddressChange: func() { a.sub.notify.publish("address", "wan", "public address changed", "") },
 		LoadWANSummary:  a.rates.wanAddress.Load,
 		StoreWANSummary: func(s *wanAddressSummary) { a.rates.wanAddress.Store(s) },
 		RunWANDeps: gw.RunWANDeps{

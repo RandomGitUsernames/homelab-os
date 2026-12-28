@@ -78,7 +78,7 @@ func (h timelineRoutes) serve(w http.ResponseWriter, r *http.Request) {
 		if raw := params.Get(name); raw != "" {
 			v, err := strconv.ParseInt(raw, 10, 64)
 			if err != nil || v <= 0 {
-				writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效时间范围")
+				writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid time range")
 				return
 			}
 			*dst = v
@@ -86,14 +86,14 @@ func (h timelineRoutes) serve(w http.ResponseWriter, r *http.Request) {
 	}
 	since, until = max(since, now-int64(auditKeepDays)*86400_000), min(until, now)
 	if since > until {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效时间范围")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid time range")
 		return
 	}
 	mac := ""
 	if raw := strings.TrimSpace(params.Get("mac")); raw != "" {
 		hw, err := net.ParseMAC(raw)
 		if err != nil || len(hw) != 6 {
-			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "无效设备地址")
+			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid device address")
 			return
 		}
 		mac = strings.ToUpper(hw.String())
@@ -105,7 +105,7 @@ func (h timelineRoutes) serve(w http.ResponseWriter, r *http.Request) {
 
 	t := h.a.toolbox()
 	if !trySlot(t.auditReadSlots) {
-		busy(w, "读取繁忙，请稍后重试")
+		busy(w, "reading is busy, please retry later")
 		return
 	}
 	defer func() { <-t.auditReadSlots }()

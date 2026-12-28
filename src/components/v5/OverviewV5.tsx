@@ -33,7 +33,7 @@ type OverviewClient = NetworkSnapshot["clients"][number];
 const clientRate = (c: OverviewClient) => (c.rxMbps ?? 0) + (c.txMbps ?? 0);
 
 const BASE_SNAP: NetworkSnapshot = createLiveBaseSnapshot();
-const CHART_TIME_FMT = new Intl.DateTimeFormat("zh-CN", {
+const CHART_TIME_FMT = new Intl.DateTimeFormat("en-US", {
   hour: "2-digit",
   minute: "2-digit",
   hour12: false,

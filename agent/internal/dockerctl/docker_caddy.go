@@ -155,7 +155,7 @@ func HandleCaddyRoutes(w http.ResponseWriter, r *http.Request, caddyPath string)
 	}
 	src, err := ReadFixedFile(caddyPath, 256<<10)
 	if err != nil {
-		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "无法读取 Caddy 配置")
+		httpx.WriteAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "cannot read the Caddy configuration")
 		return
 	}
 	routes, snippets := ParseCaddyfile(src)
@@ -166,17 +166,17 @@ func HandleCaddyRoutes(w http.ResponseWriter, r *http.Request, caddyPath string)
 		return
 	}
 	if !caddyHostName.MatchString(host) || len(host) > 253 {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "域名格式无效")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "invalid domain format")
 		return
 	}
 	if !ValidCaddyUpstream(upstream) {
-		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "上游需为内网地址或容器名加端口")
+		httpx.WriteAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "the upstream must be a LAN address or a container name with port")
 		return
 	}
 	for _, rt := range routes {
 		for _, h := range rt.Hosts {
 			if strings.EqualFold(strings.TrimPrefix(strings.TrimPrefix(h, "https://"), "http://"), host) {
-				httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "该域名已有路由")
+				httpx.WriteAPIError(w, http.StatusConflict, httpx.CodeConflict, "this domain already has a route")
 				return
 			}
 		}

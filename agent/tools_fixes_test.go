@@ -167,11 +167,11 @@ func TestSafeopsRecoveryIsReportedAsItWent(t *testing.T) {
 		err         error
 		state, text string
 	}{
-		{nil, "restored", "已还原"},
-		{safeops.ErrManual, "manual", "需人工检查"},
-		{safeops.ErrDrift, "drift", "需人工检查"},
-		{safeops.ErrBusy, "retrying", "等待重试"},
-		{fmt.Errorf("restore sqm: %w", errors.New("exit status 1")), "failed", "还原失败"},
+		{nil, "restored", "restored"},
+		{safeops.ErrManual, "manual", "manual checking"},
+		{safeops.ErrDrift, "drift", "manual checking"},
+		{safeops.ErrBusy, "retrying", "waiting for retry"},
+		{fmt.Errorf("restore sqm: %w", errors.New("exit status 1")), "failed", "restoration failed"},
 	} {
 		if state, text, _ := safeopsRecovery(c.err); state != c.state || !strings.Contains(text, c.text) {
 			t.Errorf("%v -> %s %s", c.err, state, text)
@@ -192,20 +192,20 @@ func TestSafeopsRecoveryIsReportedAsItWent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	text, level, restored := (auditRoutes{a}).recoverConfig(store, id, "sqm", "变更未通过校验")
+	text, level, restored := (auditRoutes{a}).recoverConfig(store, id, "sqm", "the change did not pass verification")
 	ev := drainAudit(a)
-	if restored || level != "critical" || len(ev) != 1 || ev[0].Fields["state"] != "retrying" || strings.Contains(ev[0].Summary, "已还原") || !strings.Contains(text, "等待重试") {
+	if restored || level != "critical" || len(ev) != 1 || ev[0].Fields["state"] != "retrying" || strings.Contains(ev[0].Summary, "restored") || !strings.Contains(text, "waiting for retry") {
 		t.Fatalf("%s %+v", text, ev)
 	}
 	if a.toolbox().safeops.settled == id || !store.HasPending() {
 		t.Fatal("a failed recovery was marked settled")
 	}
-	if _, _, ok := (auditRoutes{a}).recoverConfig(store, id, "sqm", "再次还原"); ok {
+	if _, _, ok := (auditRoutes{a}).recoverConfig(store, id, "sqm", "restore again"); ok {
 		t.Fatal("reported success during retry delay")
 	}
 	elapsed += time.Minute
 	store.Restore = func(safeops.Service) error { return nil }
-	if _, _, ok := (auditRoutes{a}).recoverConfig(store, id, "sqm", "重试"); !ok || a.toolbox().safeops.settled != id || store.HasPending() {
+	if _, _, ok := (auditRoutes{a}).recoverConfig(store, id, "sqm", "retry"); !ok || a.toolbox().safeops.settled != id || store.HasPending() {
 		t.Fatal("a successful recovery must settle")
 	}
 }
@@ -216,10 +216,10 @@ func TestAuditWrapperTakesTheHandlersOwnOutcome(t *testing.T) {
 		switch r.URL.Query().Get("case") {
 		case "rolledback":
 			// Detached contexts keep the note, as the real handlers use them.
-			setAuditOutcome(context.WithoutCancel(r.Context()), "未通过校验，已还原", "")
-			http.Error(w, "服务校验失败，已还原", http.StatusServiceUnavailable)
+			setAuditOutcome(context.WithoutCancel(r.Context()), "did not pass verification, restored", "")
+			http.Error(w, "service verification failed，restored", http.StatusServiceUnavailable)
 		case "stuck":
-			setAuditOutcome(r.Context(), "未通过校验，还原失败，待重试或人工检查", "critical")
+			setAuditOutcome(r.Context(), "did not pass verification, restoration failed, pending retry or manual checking", "critical")
 			http.Error(w, "x", http.StatusServiceUnavailable)
 		default:
 			http.Error(w, "refused", http.StatusConflict)
@@ -228,11 +228,11 @@ func TestAuditWrapperTakesTheHandlersOwnOutcome(t *testing.T) {
 	for _, c := range []string{"rolledback", "stuck", "refused"} {
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/api/v1/system/config-restore?case="+c, nil))
 	}
-	setAuditOutcome(context.Background(), "无处可记", "warn") // outside an audited request: a no-op
+	setAuditOutcome(context.Background(), "nowhere to record", "warn") // outside an audited request: a no-op
 	ev := drainAudit(a)
-	if len(ev) != 3 || ev[0].Summary != "配置还原点还原未通过校验，已还原" || ev[0].Level != "warn" ||
-		ev[1].Summary != "配置还原点还原未通过校验，还原失败，待重试或人工检查" || ev[1].Level != "critical" ||
-		ev[2].Summary != "配置还原点还原未执行" {
+	if len(ev) != 3 || ev[0].Summary != "configuration restore point restoration did not pass verification, restored" || ev[0].Level != "warn" ||
+		ev[1].Summary != "configuration restore point restoration did not pass verification, restoration failed, pending retry or manual checking" || ev[1].Level != "critical" ||
+		ev[2].Summary != "configuration restore point restoration not executed" {
 		t.Fatalf("%+v", ev)
 	}
 }
@@ -281,37 +281,37 @@ func TestUPnPRevokeLeavesNoHalfState(t *testing.T) {
 	// The service did not restart: the file is put back and the trail does not say "not carried out".
 	restartErr = errors.New("exit status 1")
 	code, summary := revoke()
-	if code != 409 || files[path] != leases || summary != "撤销 UPnP 映射失败，租约文件已还原，服务状态待核对" {
+	if code != 409 || files[path] != leases || summary != "revoke UPnP mapping failed, the lease file was restored, service status pending verification" {
 		t.Fatalf("%d %q\n%s", code, summary, files[path])
 	}
 	// A failed restart can still publish a new lease. Don't clobber it.
 	const newer = "UDP:9999:192.0.2.20:9999:0:new\n"
 	afterRestart = func() { files[path] += newer }
-	if code, summary = revoke(); code != 409 || !strings.HasSuffix(files[path], newer) || !strings.Contains(summary, "未覆盖") {
+	if code, summary = revoke(); code != 409 || !strings.HasSuffix(files[path], newer) || !strings.Contains(summary, "nothing overwritten") {
 		t.Fatalf("%d %q %q", code, summary, files[path])
 	}
 	files[path], afterRestart = leases, nil
 	// Neither the restart nor putting the file back worked.
 	writes, writeErr = 0, errors.New("read-only")
-	if code, summary = revoke(); code != 409 || !strings.HasPrefix(summary, "撤销 UPnP 映射部分失败") {
+	if code, summary = revoke(); code != 409 || !strings.HasPrefix(summary, "revoke UPnP mapping partial failure") {
 		t.Fatalf("%d %q", code, summary)
 	}
 	files[path], writeErr, restartErr = leases, nil, nil
 	// miniupnpd wrote a lease between the read and the write: nothing is overwritten.
 	d.read = func(p string) ([]byte, error) { version++; return []byte(files[p]), nil }
 	writes = 0
-	if code, summary = revoke(); code != 409 || writes != 0 || files[path] != leases || summary != "撤销 UPnP 映射未执行" {
+	if code, summary = revoke(); code != 409 || writes != 0 || files[path] != leases || summary != "revoke UPnP mapping not executed" {
 		t.Fatalf("a newer lease file was overwritten: %d %q writes=%d", code, summary, writes)
 	}
 	d.read = func(p string) ([]byte, error) { return []byte(files[p]), nil }
 	// The service came back and the device re-registered the port: not a success.
 	afterRestart = func() { files[path] = leases }
-	if code, summary = revoke(); code != 409 || summary != "撤销 UPnP 映射部分失败：服务已重启，映射仍然存在" {
+	if code, summary = revoke(); code != 409 || summary != "revoke UPnP mapping partial failure: the service was restarted, the mapping still exists" {
 		t.Fatalf("%d %q", code, summary)
 	}
 	// The plain case, verified by reading the file again.
 	afterRestart = nil
-	if code, summary = revoke(); code != 200 || strings.Contains(files[path], "TCP:51413") || !strings.Contains(files[path], "UDP:51413") || summary != "撤销 UPnP 映射" {
+	if code, summary = revoke(); code != 200 || strings.Contains(files[path], "TCP:51413") || !strings.Contains(files[path], "UDP:51413") || summary != "revoke UPnP mapping" {
 		t.Fatalf("%d %q\n%s", code, summary, files[path])
 	}
 }

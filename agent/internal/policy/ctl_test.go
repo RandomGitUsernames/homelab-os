@@ -384,7 +384,7 @@ func TestCtlExpiryRemovesChains(t *testing.T) {
 	if !armedTimer || k.last() != ctlHead || k.present() || len(c.Status(Operator{}).Devices) != 0 {
 		t.Fatalf("expired pause must leave no rules: timer=%v\n%s", armedTimer, k.last())
 	}
-	if !strings.Contains(aud.text(), "限时设备限制到期自动解除") {
+	if !strings.Contains(aud.text(), "time-limited device restrictions are lifted automatically when they expire") {
 		t.Fatal("expiry not audited")
 	}
 }
@@ -398,13 +398,13 @@ func TestCtlLoadFailureFailsOpen(t *testing.T) {
 	}
 	k.set(func(k *fakeKernel) { k.fail = true })
 	err := c.Restrict(ctx, op, tKid, ModePause, 0)
-	if err == nil || !strings.Contains(err.Error(), "已放行全部设备") {
+	if err == nil || !strings.Contains(err.Error(), "all devices were allowed") {
 		t.Fatal("expected a confirmed fail-open", err)
 	}
 	if k.deletes < 1 || k.present() {
 		t.Fatal("failed load must delete the table")
 	}
-	if st := c.Status(op); len(st.Devices) != 1 || st.Devices[0].MAC != tCamera || !strings.Contains(st.Error, "设备未受限") {
+	if st := c.Status(op); len(st.Devices) != 1 || st.Devices[0].MAC != tCamera || !strings.Contains(st.Error, "the device is not restricted") {
 		t.Fatalf("state must revert and report: %+v", st)
 	}
 	k.set(func(k *fakeKernel) { k.fail = false })

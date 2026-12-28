@@ -23,6 +23,10 @@ func (h proxyRoutes) register(mux *http.ServeMux) {
 
 func (h proxyRoutes) handleMihomoSelect(w http.ResponseWriter, r *http.Request) {
 	a := h.a
+	if splitGateway() {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: the proxy core is not deployed and proxy switching is disabled")
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
@@ -63,13 +67,13 @@ func (h proxyRoutes) handleMihomoSelect(w http.ResponseWriter, r *http.Request) 
 		putErr = doPut()
 	}
 	if putErr != nil {
-		a.recordAudit("operation", "warn", fmt.Sprintf("切换代理分组 %s 失败", body.Group), map[string]string{
+		a.recordAudit("operation", "warn", fmt.Sprintf("failed to switch proxy group %s", body.Group), map[string]string{
 			"group": body.Group, "node": body.Name, "error": putErr.Error(), "client": requestClientIP(r),
 		})
-		writeJSONStatus(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "切换代理分组失败"})
+		writeJSONStatus(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "failed to switch the proxy group"})
 		return
 	}
-	a.recordAudit("operation", "notice", fmt.Sprintf("切换代理分组 %s -> %s", body.Group, body.Name), map[string]string{
+	a.recordAudit("operation", "notice", fmt.Sprintf("switch proxy group %s -> %s", body.Group, body.Name), map[string]string{
 		"group": body.Group, "node": body.Name, "client": requestClientIP(r),
 	})
 	ob.refreshMihomoMeta(true)
@@ -79,6 +83,10 @@ func (h proxyRoutes) handleMihomoSelect(w http.ResponseWriter, r *http.Request) 
 
 func (h proxyRoutes) handleMihomoMode(w http.ResponseWriter, r *http.Request) {
 	a := h.a
+	if splitGateway() {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: the proxy core is not deployed and proxy switching is disabled")
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
@@ -101,24 +109,24 @@ func (h proxyRoutes) handleMihomoMode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !a.confirmed(r, "proxy-mode", mode) {
-		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "需要二次确认")
+		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "re-confirmation required")
 		return
 	}
 	ob := opsBridge{a}
 	payload, _ := json.Marshal(map[string]string{"mode": mode})
 	resp, err := ob.mihomoReqCtx(r.Context(), http.MethodPatch, "/configs", bytes.NewReader(payload))
 	if err != nil {
-		a.recordAudit("operation", "warn", "切换代理模式失败: "+mode, map[string]string{"mode": mode, "error": err.Error(), "client": requestClientIP(r)})
-		writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "切换代理模式失败")
+		a.recordAudit("operation", "warn", "failed to switch the proxy mode: "+mode, map[string]string{"mode": mode, "error": err.Error(), "client": requestClientIP(r)})
+		writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "failed to switch the proxy mode")
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		a.recordAudit("operation", "warn", "切换代理模式失败: "+mode, map[string]string{"mode": mode, "status": fmt.Sprintf("%d", resp.StatusCode), "client": requestClientIP(r)})
-		writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "切换代理模式失败")
+		a.recordAudit("operation", "warn", "failed to switch the proxy mode: "+mode, map[string]string{"mode": mode, "status": fmt.Sprintf("%d", resp.StatusCode), "client": requestClientIP(r)})
+		writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "failed to switch the proxy mode")
 		return
 	}
-	a.recordAudit("operation", "notice", "切换代理模式为 "+mode, map[string]string{"mode": mode, "client": requestClientIP(r)})
+	a.recordAudit("operation", "notice", "switch proxy mode to "+mode, map[string]string{"mode": mode, "client": requestClientIP(r)})
 	ob.refreshMihomoMeta(true)
 	a.publishTelemetryOnce()
 	writeJSON(w, map[string]any{"ok": true})
@@ -148,6 +156,10 @@ func (h proxyRoutes) handleMihomoDelay(w http.ResponseWriter, r *http.Request) {
 
 func (h proxyRoutes) handleMihomoConnectionsClose(w http.ResponseWriter, r *http.Request) {
 	a := h.a
+	if splitGateway() {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: the proxy core is not deployed and proxy switching is disabled")
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
@@ -161,7 +173,7 @@ func (h proxyRoutes) handleMihomoConnectionsClose(w http.ResponseWriter, r *http
 		return
 	}
 	if strings.HasPrefix(strings.TrimSpace(body.ID), "gw:") {
-		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "网关直连流由内核管理，不支持通过 Mihomo 断开")
+		writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "gateway-direct flows are managed by the kernel, disconnecting via Mihomo is not supported")
 		return
 	}
 	if body.ID == "" && !body.All {
@@ -174,18 +186,18 @@ func (h proxyRoutes) handleMihomoConnectionsClose(w http.ResponseWriter, r *http
 	}
 	resp, err := (opsBridge{a}).mihomoReqCtx(r.Context(), http.MethodDelete, path, nil)
 	if err != nil {
-		writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "断开代理连接失败")
+		writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "failed to disconnect the proxy connection")
 		return
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 400 {
-		a.recordAudit("operation", "warn", "断开代理连接失败", map[string]string{
+		a.recordAudit("operation", "warn", "failed to disconnect the proxy connection", map[string]string{
 			"id": body.ID, "all": fmt.Sprintf("%t", body.All), "status": fmt.Sprintf("%d", resp.StatusCode), "client": requestClientIP(r),
 		})
-		writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "断开代理连接失败")
+		writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "failed to disconnect the proxy connection")
 		return
 	}
-	a.recordAudit("operation", "info", "断开代理连接", map[string]string{
+	a.recordAudit("operation", "info", "disconnect the proxy connection", map[string]string{
 		"id": body.ID, "all": fmt.Sprintf("%t", body.All), "client": requestClientIP(r),
 	})
 	a.publishTelemetryOnce()
@@ -194,6 +206,10 @@ func (h proxyRoutes) handleMihomoConnectionsClose(w http.ResponseWriter, r *http
 
 func (h proxyRoutes) handleMihomoRulesUpdate(w http.ResponseWriter, r *http.Request) {
 	a := h.a
+	if splitGateway() {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: the proxy core is not deployed and proxy switching is disabled")
+		return
+	}
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
@@ -201,10 +217,10 @@ func (h proxyRoutes) handleMihomoRulesUpdate(w http.ResponseWriter, r *http.Requ
 	ob := opsBridge{a}
 	provs, fetchErr := ob.fetchMihomoRuleProvidersWithErr()
 	if fetchErr != nil {
-		a.recordAudit("operation", "warn", "刷新代理规则集失败", map[string]string{"error": fetchErr.Error(), "client": requestClientIP(r)})
+		a.recordAudit("operation", "warn", "failed to refresh the proxy ruleset", map[string]string{"error": fetchErr.Error(), "client": requestClientIP(r)})
 		writeJSONStatus(w, http.StatusBadGateway, map[string]any{
 			"ok":      false,
-			"error":   "获取代理规则集失败",
+			"error":   "failed to fetch the proxy ruleset",
 			"updated": 0,
 			"total":   0,
 		})
@@ -228,11 +244,11 @@ func (h proxyRoutes) handleMihomoRulesUpdate(w http.ResponseWriter, r *http.Requ
 		}
 	})
 	allFailed := len(provs) > 0 && updated == 0
-	a.recordAudit("operation", "notice", fmt.Sprintf("刷新代理规则集 %d/%d", updated, len(provs)), map[string]string{
+	a.recordAudit("operation", "notice", fmt.Sprintf("refresh proxy ruleset %d/%d", updated, len(provs)), map[string]string{
 		"updated": fmt.Sprintf("%d", updated), "total": fmt.Sprintf("%d", len(provs)), "client": requestClientIP(r),
 	})
 	if allFailed {
-		writeJSONStatus(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "刷新代理规则集失败", "updated": updated, "total": len(provs)})
+		writeJSONStatus(w, http.StatusBadGateway, map[string]any{"ok": false, "error": "failed to refresh the proxy ruleset", "updated": updated, "total": len(provs)})
 		return
 	}
 	writeJSON(w, map[string]any{"ok": true, "updated": updated, "total": len(provs)})

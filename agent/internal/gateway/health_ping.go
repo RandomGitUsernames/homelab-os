@@ -60,7 +60,7 @@ func NewHealthPinger(site *config.SiteConfig, ping PingFunc) *HealthPinger {
 	targets := make([]PingTarget, 0, 5)
 	if site != nil {
 		if primary := site.PrimaryProbeTarget(); primary != "" {
-			targets = append(targets, PingTarget{ID: "cn", Label: "主测速节点", Host: primary})
+			targets = append(targets, PingTarget{ID: "cn", Label: "primary speed test node", Host: primary})
 		}
 	}
 	targets = append(targets,

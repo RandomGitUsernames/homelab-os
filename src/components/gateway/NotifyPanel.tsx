@@ -116,7 +116,7 @@ export function NotifyPanel() {
       {status?.last && (
         <p className="px-4 py-3 text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)] ui-hairline-t">
           {tr("上次 {0}", (events as Record<string, string>)[status.last.event] ?? trServer(status.last.event))}
-          <time className="ml-2 u5-mono">{new Date(status.last.at).toLocaleString("zh-CN", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}</time>
+          <time className="ml-2 u5-mono">{new Date(status.last.at).toLocaleString("en-US", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}</time>
           {Object.entries(status.last.channels).map(([k, v]) => <span key={k} className="ml-2">{k === "telegram" ? "Telegram" : "Webhook"} {trServer(v)}</span>)}
           {status.dropped > 0 && <span className="ml-2 text-[var(--u5-warn)]">{tr("丢弃 {0} 条", status.dropped)}</span>}
         </p>

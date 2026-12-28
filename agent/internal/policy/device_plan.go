@@ -212,32 +212,32 @@ func ValidateDevice(d *DevicePolicyRecord, t Topology) error {
 		return ErrImmune
 	}
 	if d.DownMbps < 0 || d.DownMbps > 2500 || d.UpMbps < 0 || d.UpMbps > 2500 {
-		return DeviceValidationError("限速范围为 0 到 2500 Mbps")
+		return DeviceValidationError("the rate limit range is 0 to 2500 Mbps")
 	}
 	if d.DailyQuotaGB < 0 || d.DailyQuotaGB > 1000 || math.IsNaN(d.DailyQuotaGB) {
-		return DeviceValidationError("配额范围为 0 到 1000 GB")
+		return DeviceValidationError("the quota range is 0 to 1000 GB")
 	}
 	if d.QuotaAction == "" {
 		d.QuotaAction = "throttle_1m"
 	}
 	if d.QuotaAction != "block" && d.QuotaAction != "throttle_1m" {
-		return DeviceValidationError("无效的配额操作")
+		return DeviceValidationError("invalid quota operation")
 	}
 	if len(d.WeeklyMask) != 0 && len(d.WeeklyMask) != 7 {
-		return DeviceValidationError("每周排期需要 7 天")
+		return DeviceValidationError("the weekly schedule requires 7 days")
 	}
 	for _, m := range d.WeeklyMask {
 		if m > 0xffffff {
-			return DeviceValidationError("每日排期最多 24 小时")
+			return DeviceValidationError("the daily schedule allows at most 24 hours")
 		}
 	}
 	for _, v := range []string{d.WeekdayStart, d.WeekdayEnd, d.WeekendStart, d.WeekendEnd} {
 		if (v != "" || d.ScheduleEnabled && len(d.WeeklyMask) == 0) && !hhmmRe.MatchString(v) {
-			return DeviceValidationError("排期时间需要 HH:MM")
+			return DeviceValidationError("the schedule time must be HH:MM")
 		}
 	}
 	if len(d.Name) > 256 || len(d.AppBlocks) > 0 {
-		return DeviceValidationError("名称过长或不支持应用类别拦截")
+		return DeviceValidationError("name too long or unsupported app-category block")
 	}
 	if net.ParseIP(d.IP) == nil {
 		d.IP = ""

@@ -54,7 +54,7 @@ func (tc *Collector) WriteHours(date string, updates map[int64]*HourlyTrafficRol
 		}
 		count := 0
 		emit := func(hr *HourlyTrafficRollup) error {
-			if hr == nil || count >= 24 || time.Unix(hr.HourUnix, 0).In(cstZone).Format("2006-01-02") != date || hr.HourUnix%3600 != 0 {
+			if hr == nil || count >= 25 || time.Unix(hr.HourUnix, 0).In(cstZone).Format("2006-01-02") != date || hr.HourUnix%3600 != 0 {
 				return errors.New("invalid archive hour")
 			}
 			b, err := json.Marshal(hr)

@@ -435,7 +435,7 @@ export async function fetchLiveTrafficAnalytics(
 export interface LiveRadioStat {
   iface: string;
   ssid: string;
-  band: "5 GHz" | "2.4 GHz";
+  band: "5 GHz" | "6 GHz" | "2.4 GHz";
   channel: number;
   freqGhz: string;
   widthMhz?: number;

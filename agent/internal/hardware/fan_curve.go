@@ -73,7 +73,7 @@ func (fc *FanController) applyAutoModeLocked(
 	if req.AutoStartC != nil || req.AutoRampC != nil || req.AutoFullC != nil || req.AutoStartPct != nil {
 		cur := fc.readLocked()
 		if !cur.Available {
-			return errors.New("无法读取当前风扇曲线")
+			return errors.New("cannot read the current fan curve")
 		}
 		startC, stopC, rampC, fullC, startPct := computeAutoCurve(cur, req, fc.biosStartPWM)
 
@@ -82,7 +82,7 @@ func (fc *FanController) applyAutoModeLocked(
 			raw = *fc.biosStartPWM
 		}
 		if !ok {
-			return errors.New("无法读取起步 PWM")
+			return errors.New("cannot read the startup PWM")
 		}
 		*undoCurve = func() error { return setCurve(dir, cur.AutoStartC, cur.AutoStopC, cur.AutoRampC, cur.AutoFullC, raw) }
 		*armed = true
@@ -95,7 +95,7 @@ func (fc *FanController) applyAutoModeLocked(
 		saved.AutoStartPct = startPct
 	}
 	if err := fc.enableAutoLocked(dir, *undoCurve == nil); err != nil {
-		return fmt.Errorf("切换自动温控模式失败: %w", err)
+		return fmt.Errorf("failed to switch the automatic thermal mode: %w", err)
 	}
 	fc.thermalGuard = false
 	return nil
@@ -115,7 +115,7 @@ func (fc *FanController) applyManualModeLocked(dir string, req FanControlRequest
 	}
 	// Reject low manual duty if CPU is already hot.
 	if t3, ok := ReadSysfsInt(filepath.Join(dir, "temp3_input")); pct < 100 && (!ok || t3 <= 0 || t3 >= fanThermalGuardTempC*1000) {
-		return errors.New("CPU 温度不可用或已达 75°C，拒绝降低转速")
+		return errors.New("CPU temperature unavailable or already at 75°C, refusing to lower fan speed")
 	}
 	pwmVal := int(math.Round(float64(pct) * 255.0 / 100.0))
 	if err := fc.rememberStartLocked(dir); err != nil {
@@ -124,10 +124,10 @@ func (fc *FanController) applyManualModeLocked(dir string, req FanControlRequest
 	saved.BIOSStartPWM = fc.biosStartPWM
 	*armed = true
 	if err := WriteSysfsInt(filepath.Join(dir, "pwm1_enable"), 1); err != nil {
-		return fmt.Errorf("切换手动模式失败: %w", err)
+		return fmt.Errorf("failed to switch to manual mode: %w", err)
 	}
 	if err := WriteSysfsInt(filepath.Join(dir, "pwm1"), pwmVal); err != nil {
-		return fmt.Errorf("写入 PWM 占空比失败: %w", err)
+		return fmt.Errorf("failed to write the PWM duty cycle: %w", err)
 	}
 	fc.thermalGuard = false
 	saved.DutyPct = pct
@@ -141,10 +141,10 @@ func (fc *FanController) applyFullModeLocked(dir string, saved *persistedFanConf
 	saved.BIOSStartPWM = fc.biosStartPWM
 	*armed = true
 	if err := WriteSysfsInt(filepath.Join(dir, "pwm1_enable"), 1); err != nil {
-		return fmt.Errorf("切换满速模式失败: %w", err)
+		return fmt.Errorf("failed to switch to full-speed mode: %w", err)
 	}
 	if err := WriteSysfsInt(filepath.Join(dir, "pwm1"), 255); err != nil {
-		return fmt.Errorf("写入满速 PWM 失败: %w", err)
+		return fmt.Errorf("failed to write the full-speed PWM: %w", err)
 	}
 	fc.thermalGuard = false
 	saved.DutyPct = 100

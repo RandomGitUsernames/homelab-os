@@ -92,12 +92,12 @@ func validateCronField(field string, minVal, maxVal int) bool {
 func validateCronSchedule(raw string) (string, error) {
 	fields := strings.Fields(strings.TrimSpace(raw))
 	if len(fields) != 5 {
-		return "", errors.New("cron 表达式需为标准 5 段（分 时 日 月 周）")
+		return "", errors.New("the cron expression must be the standard 5 fields (minute hour day month weekday)")
 	}
 	bounds := [5][2]int{{0, 59}, {0, 23}, {1, 31}, {1, 12}, {0, 7}}
 	for i, f := range fields {
 		if !validateCronField(f, bounds[i][0], bounds[i][1]) {
-			return "", fmt.Errorf("第 %d 段表达式 %q 无效", i+1, f)
+			return "", fmt.Errorf("the %d-th expression segment %q is invalid", i+1, f)
 		}
 	}
 	return strings.Join(fields, " "), nil
@@ -183,7 +183,7 @@ func (h gatewayCronRoutes) handleCrontabGet(w http.ResponseWriter, _ *http.Reque
 	raw, err := os.ReadFile(crontabFilePath)
 	ops.cronMu.Unlock()
 	if err != nil && !os.IsNotExist(err) {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "计划任务读取失败")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "failed to read scheduled tasks")
 		return
 	}
 	_, jobs := parseCrontab(raw)
@@ -193,7 +193,7 @@ func (h gatewayCronRoutes) handleCrontabGet(w http.ResponseWriter, _ *http.Reque
 func (h gatewayCronRoutes) handleCrontabPost(w http.ResponseWriter, r *http.Request) {
 	var req cronWriteReq
 	if err := decodeJSONBody(w, r, &req, 8192); err != nil {
-		writeDecodeJSONError(w, err, "请求参数格式错误")
+		writeDecodeJSONError(w, err, "invalid request parameter format")
 		return
 	}
 	auditTarget, ok := h.confirmCronWrite(w, r, req)
@@ -207,7 +207,7 @@ func (h gatewayCronRoutes) handleCrontabPost(w http.ResponseWriter, r *http.Requ
 
 	raw, err := os.ReadFile(crontabFilePath)
 	if err != nil && !os.IsNotExist(err) {
-		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "计划任务读取失败")
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "failed to read scheduled tasks")
 		return
 	}
 	lines, jobs := parseCrontab(raw)
@@ -219,16 +219,16 @@ func (h gatewayCronRoutes) handleCrontabPost(w http.ResponseWriter, r *http.Requ
 
 	nextRaw := renderCrontab(nextLines)
 	if err := sysx.Replace(crontabFilePath, nextRaw, 0o600, true); err != nil {
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "保存计划任务失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to save the scheduled task")
 		return
 	}
 	if installedRouter {
 		if err := cmdRunTimeout(5*time.Second, "/etc/init.d/cron", "reload"); err != nil {
 			if rerr := cmdRunTimeout(8*time.Second, "/etc/init.d/cron", "restart"); rerr != nil {
-				h.deps.RecordAudit("operation", "warn", "计划任务已写入但 cron 重载失败", map[string]string{
+				h.deps.RecordAudit("operation", "warn", "the scheduled task was written but the cron reload failed", map[string]string{
 					"action": req.Action, "target": auditTarget, "client": requestClientIP(r),
 				})
-				writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "计划任务已写入文件，但 cron 服务重载失败，请检查服务状态")
+				writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "the scheduled task was written to file, but the cron service reload failed, please check the service status")
 				return
 			}
 		}
@@ -240,7 +240,7 @@ func (h gatewayCronRoutes) handleCrontabPost(w http.ResponseWriter, r *http.Requ
 	if req.Action == "create" {
 		auditFields["command"] = strings.TrimSpace(req.Command)
 	}
-	h.deps.RecordAudit("operation", "notice", "更新计划任务", auditFields)
+	h.deps.RecordAudit("operation", "notice", "update scheduled tasks", auditFields)
 	_, nextJobs := parseCrontab(nextRaw)
 	writeJSON(w, map[string]any{"ok": true, "jobs": nextJobs})
 }
@@ -250,7 +250,7 @@ func (h gatewayCronRoutes) confirmCronWrite(w http.ResponseWriter, r *http.Reque
 		sched := strings.TrimSpace(req.Schedule)
 		cmd := strings.TrimSpace(req.Command)
 		if sched == "" || cmd == "" {
-			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "缺少计划表达式或执行命令")
+			writeAPIError(w, http.StatusBadRequest, httpx.CodeBadRequest, "missing schedule expression or command")
 			return "", false
 		}
 		confirmTarget := cronCreateTarget(sched, cmd)
@@ -258,7 +258,7 @@ func (h gatewayCronRoutes) confirmCronWrite(w http.ResponseWriter, r *http.Reque
 			writeJSONStatus(w, http.StatusPreconditionRequired, map[string]any{
 				"ok":            false,
 				"code":          httpx.CodeConfirmRequired,
-				"error":         "需要二次确认",
+				"error":         "re-confirmation required",
 				"confirmOp":     "cron.write",
 				"confirmTarget": confirmTarget,
 				"schedule":      sched,
@@ -270,7 +270,7 @@ func (h gatewayCronRoutes) confirmCronWrite(w http.ResponseWriter, r *http.Reque
 	}
 	confirmTarget := req.Action + ":" + req.ID
 	if !h.deps.Confirmed(r, "cron.write", confirmTarget) {
-		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "需要二次确认")
+		writeAPIError(w, http.StatusPreconditionRequired, httpx.CodeConfirmRequired, "re-confirmation required")
 		return "", false
 	}
 	return req.ID, true
@@ -285,14 +285,14 @@ func applyCronMutation(req cronWriteReq, lines []string, jobs []cronJob) ([]stri
 		}
 		cmd := strings.TrimSpace(req.Command)
 		if cmd == "" || len(cmd) > 256 || strings.ContainsAny(cmd, "\r\n\x00") {
-			return nil, http.StatusBadRequest, "执行命令不能为空、不能换行且不超过 256 字符"
+			return nil, http.StatusBadRequest, "the command cannot be empty, contain newlines, or exceed 256 characters"
 		}
 		if strings.Contains(cmd, " #") {
-			return nil, http.StatusBadRequest, "命令中请勿包含注释标记，请在备注栏填写"
+			return nil, http.StatusBadRequest, "do not include comment markers in the command, use the note field"
 		}
 		comment := strings.TrimSpace(strings.ReplaceAll(req.Comment, "\n", " "))
 		if len(comment) > 64 || strings.ContainsAny(comment, "\r\n\x00") {
-			return nil, http.StatusBadRequest, "备注不超过 64 字符"
+			return nil, http.StatusBadRequest, "the note must not exceed 64 characters"
 		}
 		line := sched + " " + cmd
 		if comment != "" {
@@ -309,11 +309,11 @@ func applyCronMutation(req cronWriteReq, lines []string, jobs []cronJob) ([]stri
 			}
 		}
 		if idx < 0 {
-			return nil, http.StatusNotFound, "计划任务不存在或已变更，请刷新重试"
+			return nil, http.StatusNotFound, "the scheduled task does not exist or has changed, please refresh and retry"
 		}
 		job := jobs[idx]
 		if job.System {
-			return nil, http.StatusForbidden, "系统保护任务不可修改或删除"
+			return nil, http.StatusForbidden, "system protection tasks cannot be modified or deleted"
 		}
 		if req.Action == "delete" {
 			return append(lines[:job.LineNo], lines[job.LineNo+1:]...), http.StatusOK, ""
@@ -327,6 +327,6 @@ func applyCronMutation(req cronWriteReq, lines []string, jobs []cronJob) ([]stri
 		return lines, http.StatusOK, ""
 
 	default:
-		return nil, http.StatusBadRequest, "无效操作类型"
+		return nil, http.StatusBadRequest, "invalid operation type"
 	}
 }

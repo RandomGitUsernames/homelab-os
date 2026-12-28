@@ -10,7 +10,7 @@ target="root@$ROUTER_HOST"
 default_app=/mnt/nvme-docker/apps/hl-home
 app="${HL_APP_DIR:-$default_app}"
 mount_point="${HL_DATA_MOUNT:-/mnt/nvme-docker}"
-binary="$ROOT_DIR/deploy/bin/homelab-agent-linux-amd64"
+binary="$ROOT_DIR/deploy/bin/homelab-agent-linux-arm64"
 
 check_arguments() {
   local safe='^/[A-Za-z0-9._/-]+$'
@@ -30,13 +30,13 @@ build_gateway() {
   (cd agent && go vet ./...)
   pnpm build
   mkdir -p deploy/bin
-  (cd agent && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o "$binary" .)
+  (cd agent && CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags="-s -w" -o "$binary" .)
 }
 
 initialize_gateway() {
   # Refuse to touch the gateway until the parts only its owner can provide exist.
   ssh "$target" "set -e
-    [ \"\$(uname -m)\" = x86_64 ] || { echo \"This build is for x86-64, the gateway is \$(uname -m)\" >&2; exit 1; }
+    case \"\$(uname -m)\" in aarch64|x86_64) ;; *) echo \"This build is for ARM64/x86-64, the gateway is \$(uname -m)\" >&2; exit 1 ;; esac
     for tool in curl flock jsonfilter nft sha256sum; do
       command -v \$tool >/dev/null || { echo \"Install \$tool on the gateway first\" >&2; exit 1; }
     done
@@ -72,14 +72,6 @@ initialize_gateway() {
     grep -qxF "$p" /etc/sysupgrade.conf 2>/dev/null || echo "$p" >> /etc/sysupgrade.conf
   done
 
-  # 2. Raise the conntrack ceiling to 262144. A higher value stays as it is.
-  current=$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || echo 0)
-  saved=$(sed -n "s/^net.netfilter.nf_conntrack_max=\([0-9][0-9]*\)$/\1/p" /etc/sysctl.conf 2>/dev/null | tail -n 1)
-  if [ "$current" -lt 262144 ] && [ "${saved:-0}" -lt 262144 ]; then
-    sed -i "/^net.netfilter.nf_conntrack_max=/d" /etc/sysctl.conf 2>/dev/null || true
-    echo "net.netfilter.nf_conntrack_max=262144" >> /etc/sysctl.conf
-    sysctl -w net.netfilter.nf_conntrack_max=262144 >/dev/null 2>&1 || true
-  fi
   '
 }
 
@@ -91,7 +83,7 @@ deploy_gateway() {
   sha=$(shasum -a 256 "$binary" | awk '{print $1}')
   stage=$(ssh "$target" "set -e; grep -q ' $mount_point ' /proc/mounts; cd '$app'; mktemp -d .release.XXXXXX")
   [[ "$stage" =~ ^\.release\.[a-zA-Z0-9]+$ ]] || return 1
-  COPYFILE_DISABLE=1 tar --no-xattrs -czf - -C "$ROOT_DIR" dist deploy/bin/homelab-agent-linux-amd64 deploy/homelab-guardian.init |
+  COPYFILE_DISABLE=1 tar --no-xattrs -czf - -C "$ROOT_DIR" dist deploy/bin/homelab-agent-linux-arm64 deploy/homelab-guardian.init |
     ssh "$target" "tar -C '$app/$stage' -xzf -"
   ssh "$target" "sh -se -- '$stage' '$sha' '$version' '$install_mode' '$app'" <<'REMOTE'
 cd "${5:-/mnt/nvme-docker/apps/hl-home}"
@@ -134,7 +126,7 @@ if [ "$first_install" = no ]; then
   cp -p "$init" "$stage/previous-guardian.init"
   cp -p "$guard" "$stage/previous-guardian"
 fi
-new=$stage/deploy/bin/homelab-agent-linux-amd64
+new=$stage/deploy/bin/homelab-agent-linux-arm64
 check_sha() {
   actual=$(sha256sum "$1") || return 1
   [ "${actual%% *}" = "$expected" ]
@@ -281,7 +273,12 @@ for i in $(seq 1 40); do
       # Same rule as the agent: anything that is not a port means the default.
       case "$rescue" in ""|*[!0-9]*|??????*) rescue=4443;; esac
       if [ "$rescue" -lt 1 ] || [ "$rescue" -gt 65535 ]; then rescue=4443; fi
-      [ "$(curl -ksS -o /dev/null -w '%{http_code}' --max-time 3 "https://$gateway:$rescue/")" = 403 ] || exit 1
+      # The rescue listener binds the app host's LAN IP (in split deployments
+      # that is not the gateway), and only answers requests presenting the
+      # configured Host; an unauthorized Host must be rejected with 403.
+      lanip=$(uci -q get network.lan.ipaddr 2>/dev/null || true)
+      case "$lanip" in ""|*[!0-9.]*) lanip=$gateway;; esac
+      [ "$(curl -ksS -o /dev/null -w '%{http_code}' --max-time 3 -H 'Host: unauthorized.invalid' "https://$lanip:$rescue/")" = 403 ] || exit 1
     fi
     [ "$(curl -fsS --max-time 3 -H "@$stage/session" "$api/recovery" | jsonfilter -e '@.pending')" = false ] || exit 1
     echo "$health"
@@ -306,7 +303,7 @@ REMOTE
 
 if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
   check_arguments
-  build_gateway
+  if [[ "${HL_SKIP_BUILD:-0}" != "1" ]]; then build_gateway; fi
   if [[ "${2:-}" == --init ]]; then initialize_gateway; fi
   deploy_gateway "${2:-}"
 fi

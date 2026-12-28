@@ -1,16 +1,14 @@
-import { activateLang, readLangPreference, resolveLang } from "./index.ts";
+import { activateLang } from "./index.ts";
 
-/** Picks the language and loads its texts. Must finish before the app modules are imported. */
+/** Loads the English texts. Must finish before the app modules are imported. */
 export async function bootLang(): Promise<void> {
-  const next = resolveLang(readLangPreference(), navigator.languages ?? [navigator.language]);
-  if (next === "zh") return;
   try {
     const [{ EN }, { SERVER_EN }, { createServerTranslator }] = await Promise.all([
       import("./en.ts"),
       import("./server-en.ts"),
       import("./server.ts"),
     ]);
-    activateLang(next, EN, createServerTranslator(SERVER_EN));
+    activateLang("en", EN, createServerTranslator(SERVER_EN));
     document.documentElement.lang = "en";
     document.querySelector('link[rel="manifest"]')?.setAttribute("href", "/manifest-en.json");
   } catch (err) {

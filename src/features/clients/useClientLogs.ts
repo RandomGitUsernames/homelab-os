@@ -74,7 +74,7 @@ export function fmtDnsTime(tsMsOrSec: number): string {
 }
 
 export function eventDay(ev: LiveClientAuditEvent): string {
-  return ev.time?.slice(0, 10) || new Date(ev.ts * 1000).toLocaleDateString("zh-CN");
+  return ev.time?.slice(0, 10) || new Date(ev.ts * 1000).toLocaleDateString("en-US");
 }
 
 export function dnsResultMeta(result: DnsQueryRow["result"]): { label: string; cls: string } {

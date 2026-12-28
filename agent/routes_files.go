@@ -111,7 +111,7 @@ func (h filesRoutes) handleFilesList(w http.ResponseWriter, r *http.Request) {
 	dir, err := drive.OpenDir(realBase, realTarget)
 	if err != nil {
 		log.Printf("files: open directory %s failed: %v", cleanRel, err)
-		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "读取目录失败")
+		writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "failed to read the directory")
 		return
 	}
 	defer dir.Close()
@@ -133,7 +133,7 @@ func (h filesRoutes) handleFilesList(w http.ResponseWriter, r *http.Request) {
 			// list can never be presented as a complete selection.
 			if !started {
 				log.Printf("files: read directory %s failed: %v", cleanRel, readErr)
-				writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "目录读取失败")
+				writeAPIError(w, http.StatusInternalServerError, httpx.CodeInternalError, "directory read failed")
 			}
 			return
 		}

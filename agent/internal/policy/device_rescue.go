@@ -88,7 +88,7 @@ func ReleaseDevices(
 	err := errors.Join(kernelErr, saveErr)
 	if err == nil && releasePath != "" {
 		if e := os.Remove(releasePath); e != nil && !errors.Is(e, os.ErrNotExist) {
-			err = errors.New("救援标记清理失败，等待重试")
+			err = errors.New("rescue marker cleanup failed, waiting for retry")
 		}
 	}
 	if err == nil {

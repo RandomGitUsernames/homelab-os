@@ -53,7 +53,7 @@ export function bluetoothLabel(d: BluetoothIdentity & { did: string; alias?: str
 
 export function dateLabel(v?: string): string {
   return v
-    ? new Date(v).toLocaleString("zh-CN", {
+    ? new Date(v).toLocaleString("en-US", {
         month: "numeric",
         day: "numeric",
         hour: "2-digit",
@@ -258,12 +258,12 @@ export function filterBluetoothDevices(
       const rb = typeof b.rssi === "number" ? b.rssi : -999;
       if (ra !== rb) return ra - rb;
     } else if (sortBy === "name") {
-      return bluetoothLabel(a).localeCompare(bluetoothLabel(b), "zh-CN");
+      return bluetoothLabel(a).localeCompare(bluetoothLabel(b), "en-US");
     }
     const ta = parseEpochMs(a.lastSeen);
     const tb = parseEpochMs(b.lastSeen);
     if (ta !== tb) return tb - ta;
-    return bluetoothLabel(a).localeCompare(bluetoothLabel(b), "zh-CN");
+    return bluetoothLabel(a).localeCompare(bluetoothLabel(b), "en-US");
   });
   return list;
 }

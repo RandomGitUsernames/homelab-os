@@ -51,7 +51,7 @@ var UPnPMu sync.Mutex
 func ReadRuntimeLeases(path string) ([]byte, error) {
 	parent, err := filepath.EvalSymlinks(filepath.Dir(path))
 	if err != nil || !(IsSubpath("/tmp", parent) || IsSubpath("/var/run", parent) || IsSubpath("/run", parent)) {
-		return nil, errors.New("租约文件位置异常")
+		return nil, errors.New("abnormal lease file location")
 	}
 	return ReadFixedFile(filepath.Join(parent, filepath.Base(path)), 1<<20)
 }
@@ -119,7 +119,7 @@ func (d UPnPDeps) leaseFile() (string, error) {
 		path = "/var/run/miniupnpd.leases"
 	}
 	if strings.Contains(path, "..") || !(strings.HasPrefix(path, "/var/run/") || strings.HasPrefix(path, "/tmp/")) {
-		return "", errors.New("租约文件位置异常")
+		return "", errors.New("abnormal lease file location")
 	}
 	return path, nil
 }
@@ -167,7 +167,7 @@ func (d UPnPDeps) audit(ctx context.Context, suffix, level string) {
 func (d UPnPDeps) Revoke(ctx context.Context, proto string, extPort int) error {
 	proto = strings.ToUpper(proto)
 	if (proto != "TCP" && proto != "UDP") || extPort < 1 || extPort > 65535 {
-		return errors.New("无效参数")
+		return errors.New("invalid parameters")
 	}
 	path, err := d.leaseFile()
 	if err != nil {
@@ -181,11 +181,11 @@ func (d UPnPDeps) Revoke(ctx context.Context, proto string, extPort int) error {
 	}
 	seen, err := version()
 	if err != nil {
-		return errors.New("租约不可读")
+		return errors.New("lease unreadable")
 	}
 	data, err := d.Read(path)
 	if err != nil || len(data) >= 1<<20 {
-		return errors.New("租约不可读")
+		return errors.New("lease unreadable")
 	}
 	prefix := proto + ":" + strconv.Itoa(extPort) + ":"
 	var kept []string
@@ -200,7 +200,7 @@ func (d UPnPDeps) Revoke(ctx context.Context, proto string, extPort int) error {
 		}
 	}
 	if !found {
-		return errors.New("映射已不存在")
+		return errors.New("the mapping no longer exists")
 	}
 	body := strings.Join(kept, "\n")
 	if body != "" {
@@ -209,10 +209,10 @@ func (d UPnPDeps) Revoke(ctx context.Context, proto string, extPort int) error {
 	// miniupnpd appends to this file whenever a device asks for a port.
 	current, readErr := d.Read(path)
 	if now, err := version(); err != nil || now != seen || readErr != nil || !bytes.Equal(current, data) {
-		return errors.New("租约刚被更新，未改动，请重试")
+		return errors.New("the lease was just updated, nothing changed, please retry")
 	}
 	if err = d.Write(path, []byte(body)); err != nil {
-		return errors.New("租约写入失败，未改动")
+		return errors.New("lease write failed, nothing changed")
 	}
 	if err = d.Restart(ctx); err != nil {
 		return d.recoverFailedRestart(ctx, path, data, []byte(body))
@@ -220,11 +220,11 @@ func (d UPnPDeps) Revoke(ctx context.Context, proto string, extPort int) error {
 	after, err := d.Read(path)
 	switch {
 	case err != nil:
-		d.audit(ctx, "已执行，结果未能复核", "warn")
-		return errors.New("服务已重启，但无法复核映射是否消失")
+		d.audit(ctx, "executed, but the result could not be re-verified", "warn")
+		return errors.New("the service was restarted, but whether the mapping disappeared could not be re-verified")
 	case upnpHasLease(after, prefix):
-		d.audit(ctx, "部分失败：服务已重启，映射仍然存在", "warn")
-		return errors.New("服务已重启，但映射仍然存在")
+		d.audit(ctx, "partial failure: the service was restarted, the mapping still exists", "warn")
+		return errors.New("the service was restarted, but the mapping still exists")
 	}
 	return nil
 }
@@ -236,18 +236,18 @@ func (d UPnPDeps) recoverFailedRestart(ctx context.Context, path string, orig, b
 	var err error
 	switch {
 	case readErr != nil || !bytes.Equal(current, body) && !bytes.Equal(current, orig):
-		d.audit(ctx, "部分失败，服务重启失败，租约已变更或不可读，未覆盖", "critical")
-		return errors.New("服务重启失败，无法安全还原租约，请检查 miniupnpd")
+		d.audit(ctx, "partial failure, the service restart failed, the lease was changed or is unreadable, nothing overwritten", "critical")
+		return errors.New("the service restart failed, the lease cannot be safely restored, please check miniupnpd")
 	case !bytes.Equal(current, orig):
 		err = d.Write(path, orig)
 	}
 	restored, readErr := d.Read(path)
 	if err != nil || readErr != nil || !bytes.Equal(restored, orig) {
-		d.audit(ctx, "部分失败，租约文件还原未确认", "critical")
-		return errors.New("服务重启失败，租约还原未确认，请检查 miniupnpd")
+		d.audit(ctx, "partial failure, lease file restoration unconfirmed", "critical")
+		return errors.New("the service restart failed, lease restoration unconfirmed, please check miniupnpd")
 	}
-	d.audit(ctx, "失败，租约文件已还原，服务状态待核对", "warn")
-	return errors.New("服务重启失败，租约文件已还原，请核对服务和映射状态")
+	d.audit(ctx, "failed, the lease file was restored, service status pending verification", "warn")
+	return errors.New("the service restart failed, the lease file was restored, please verify the service and mapping state")
 }
 
 // CollectUPnPStatus reads UPnP UCI config + leases and enriches them from ClientMaps.

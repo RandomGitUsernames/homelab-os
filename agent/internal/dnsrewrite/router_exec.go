@@ -54,7 +54,7 @@ func DnsmasqPIDs() []int {
 func (RouterExecutor) Reload() error {
 	pids := DnsmasqPIDs()
 	if len(pids) == 0 {
-		return errors.New("未找到运行中的 dnsmasq")
+		return errors.New("no running dnsmasq found")
 	}
 	for _, pid := range pids {
 		if err := syscall.Kill(pid, syscall.SIGHUP); err != nil {
@@ -77,7 +77,7 @@ func (RouterExecutor) Verify(ctx context.Context, checks []Check) error {
 		case <-time.After(200 * time.Millisecond):
 		}
 		if len(DnsmasqPIDs()) == 0 {
-			return errors.New("dnsmasq 未运行")
+			return errors.New("dnsmasq is not running")
 		}
 		last = nil
 		for _, check := range checks {
@@ -88,11 +88,11 @@ func (RouterExecutor) Verify(ctx context.Context, checks []Check) error {
 				continue
 			}
 			if err != nil {
-				last = fmt.Errorf("%s 解析无法确认: %w", check.Domain, err)
+				last = fmt.Errorf("cannot confirm resolution for %s: %w", check.Domain, err)
 			} else if check.Want == "" {
-				last = fmt.Errorf("%s 的旧解析仍在生效", check.Domain)
+				last = fmt.Errorf("the old resolution for %s is still in effect", check.Domain)
 			} else {
-				last = fmt.Errorf("%s 未生效", check.Domain)
+				last = fmt.Errorf("%s not in effect", check.Domain)
 			}
 		}
 		if last == nil {

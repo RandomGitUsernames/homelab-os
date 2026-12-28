@@ -28,7 +28,7 @@ func (s *SiteConfig) GatewayDeviceLabel() string {
 	if s != nil && s.RouterLabel != "" {
 		label = s.RouterLabel
 	}
-	return strings.TrimSuffix(label, "本机")
+	return strings.TrimSuffix(label, "This machine")
 }
 
 // LatencyProxyGroups are the mihomo groups used to measure sites behind the proxy.

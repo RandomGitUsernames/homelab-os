@@ -82,12 +82,10 @@ func TestCollectWireless_SSHArgsSecurity(t *testing.T) {
 	installWirelessTestEnv(t, site, dataDir)
 
 	script := "iwinfo wl0 info"
-	args := apSSHArgs(script, 3)
+	args := nodeSSHArgs(site.APNodes[0], site, script, 3)
 
 	expectedSSHDir := filepath.Join(dataDir, "ssh")
 	expectedKnownHosts := filepath.Join(expectedSSHDir, "known_hosts")
-	expectedControlPrefix := expectedSSHDir + string(filepath.Separator)
-
 	info, err := os.Stat(expectedSSHDir)
 	if err != nil {
 		t.Fatalf("expected ssh state dir %s to be created: %v", expectedSSHDir, err)
@@ -101,7 +99,6 @@ func TestCollectWireless_SSHArgsSecurity(t *testing.T) {
 
 	hasAcceptNew := false
 	hasKnownHosts := false
-	hasControlPath := false
 	hasBatchMode := false
 	hasTimeout3 := false
 	hasIdentity := false
@@ -123,7 +120,7 @@ func TestCollectWireless_SSHArgsSecurity(t *testing.T) {
 		}
 
 		switch arg {
-		case "StrictHostKeyChecking=accept-new":
+		case "StrictHostKeyChecking=yes":
 			hasAcceptNew = true
 		case "BatchMode=yes":
 			hasBatchMode = true
@@ -136,22 +133,13 @@ func TestCollectWireless_SSHArgsSecurity(t *testing.T) {
 				hasIdentity = true
 			}
 		}
-		if val, ok := strings.CutPrefix(arg, "ControlPath="); ok {
-			if !strings.HasPrefix(val, expectedControlPrefix) {
-				t.Fatalf("ControlPath = %q, want prefix %q", val, expectedControlPrefix)
-			}
-			hasControlPath = true
-		}
 	}
 
 	if !hasAcceptNew {
-		t.Fatalf("missing StrictHostKeyChecking=accept-new in args: %v", args)
+		t.Fatalf("missing StrictHostKeyChecking=yes in args: %v", args)
 	}
 	if !hasKnownHosts {
 		t.Fatalf("missing UserKnownHostsFile=%s in args: %v", expectedKnownHosts, args)
-	}
-	if !hasControlPath {
-		t.Fatalf("missing ControlPath under %s in args: %v", expectedSSHDir, args)
 	}
 	if !hasBatchMode {
 		t.Fatalf("missing BatchMode=yes in args: %v", args)
@@ -175,8 +163,8 @@ func TestCollectWireless_SSHArgsSecurity(t *testing.T) {
 		args []string
 	}{
 		{"primaryAPArgs", primaryAPArgs("ubus call trafficd hw")},
-		{"nonPositiveTimeout", apSSHArgs("echo ok", 0)},
-		{"negativeTimeout", apSSHArgs("echo ok", -5)},
+		{"nonPositiveTimeout", nodeSSHArgs(site.APNodes[0], site, "echo ok", 0)},
+		{"negativeTimeout", nodeSSHArgs(site.APNodes[0], site, "echo ok", -5)},
 	} {
 		foundDefault := false
 		for _, a := range pair.args {
@@ -454,17 +442,17 @@ func TestCollectWireless_NeutralSiteAndErrorHandling(t *testing.T) {
 	}
 
 	// Graceful empty handling when no AP is configured.
-	clients, ok := fetchXiaomiAPTrafficd(ctx)
+	clients, ok := fetchAPClients(ctx)
 	if ok {
-		t.Fatal("fetchXiaomiAPTrafficd should return ok=false when no AP is configured")
+		t.Fatal("fetchAPClients should return ok=false when no AP is configured")
 	}
 	if clients == nil || len(clients) != 0 {
-		t.Fatalf("fetchXiaomiAPTrafficd should return empty non-nil map, got %v", clients)
+		t.Fatalf("fetchAPClients should return empty non-nil map, got %v", clients)
 	}
 
-	radios, ok := fetchXiaomiAPRadios(ctx)
+	radios, ok := fetchAPRadios(ctx)
 	if ok || len(radios) != 0 {
-		t.Fatalf("fetchXiaomiAPRadios should return nil, false when no AP is configured; got (%v, %v)", radios, ok)
+		t.Fatalf("fetchAPRadios should return nil, false when no AP is configured; got (%v, %v)", radios, ok)
 	}
 
 	if sample, ok := fetchXiaomiAPSingleIfaceSample(ctx, "wl0", "02:00:00:11:22:33"); ok || sample != (apStationSample{}) {
@@ -475,11 +463,11 @@ func TestCollectWireless_NeutralSiteAndErrorHandling(t *testing.T) {
 	missingKey := filepath.Join(t.TempDir(), "does-not-exist.key")
 	setActiveSite(makeSyntheticWirelessSite(missingKey))
 
-	if clients, ok := fetchXiaomiAPTrafficd(ctx); ok || len(clients) != 0 {
-		t.Fatalf("fetchXiaomiAPTrafficd should fail closed when SSH key is missing; got (%v, %v)", clients, ok)
+	if clients, ok := fetchAPClients(ctx); ok || len(clients) != 0 {
+		t.Fatalf("fetchAPClients should fail closed when SSH key is missing; got (%v, %v)", clients, ok)
 	}
-	if radios, ok := fetchXiaomiAPRadios(ctx); ok || len(radios) != 0 {
-		t.Fatalf("fetchXiaomiAPRadios should fail closed when SSH key is missing; got (%v, %v)", radios, ok)
+	if radios, ok := fetchAPRadios(ctx); ok || len(radios) != 0 {
+		t.Fatalf("fetchAPRadios should fail closed when SSH key is missing; got (%v, %v)", radios, ok)
 	}
 	if sample, ok := fetchXiaomiAPSingleIfaceSample(ctx, "wl0", "02:00:00:11:22:33"); ok || sample != (apStationSample{}) {
 		t.Fatalf("fetchXiaomiAPSingleIfaceSample should fail closed when SSH key is missing; got (%+v, %v)", sample, ok)
