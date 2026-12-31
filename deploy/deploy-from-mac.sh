@@ -109,10 +109,18 @@ cd "${5:-/mnt/nvme-docker/apps/hl-home}"
 stage=$1
 expected=$2
 version=$3
+# site.json carries topology and gateway reachability; keep it owner-only.
+chmod 600 site.json 2>/dev/null || true
 sys=/usr/local/bin/homelab-agent
 guard=/usr/local/bin/homelab-guard
 init=/etc/init.d/homelab-guardian
 gcg=/sys/fs/cgroup/homelab-guardian
+
+# Rollback bundles: keep the two newest .release.* directories. An unbounded
+# pile exhausts the overlay, and the history cap must never eat them.
+ls -dt .release.* 2>/dev/null | tail -n +3 | while read -r old_release; do
+  rm -rf "./$old_release"
+done
 pulse=/var/run/homelab-guardian/alive
 no_changes() {
   [ ! -e /etc/homelab-safeops/pending.json ] && [ ! -e nikki-mixin.pending-rollback.yaml ]

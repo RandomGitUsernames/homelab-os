@@ -24,7 +24,7 @@ func (h statusRoutes) handleHealth(w http.ResponseWriter, _ *http.Request) {
 	site := h.a.siteConfig()
 	split := splitGateway()
 	dockerMode := "local"
-	if split {
+	if remoteDockerSource() {
 		// Containers are collected read-only from the remote gateway.
 		dockerMode = "remote"
 	}

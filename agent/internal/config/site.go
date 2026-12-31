@@ -78,8 +78,14 @@ type SiteConfig struct {
 	// SplitGateway marks a deployment where the agent runs on an app host separate
 	// from the gateway. Network-changing features stay disabled and gateway data is
 	// collected read-only over SSH (see GatewayNode).
-	SplitGateway         bool                   `json:"splitGateway,omitempty"`
-	GatewayNode          GatewayNodeConfig      `json:"gatewayNode,omitempty"`
+	SplitGateway bool              `json:"splitGateway,omitempty"`
+	GatewayNode  GatewayNodeConfig `json:"gatewayNode,omitempty"`
+	// DockerSource selects where the container view is read from. "auto"
+	// (default) reads containers from the gateway in split deployments and from
+	// the app host otherwise; "local" always reads the app host's own Docker
+	// socket, so a split app host can show its own containers while gateway
+	// network data stays bridged over SSH.
+	DockerSource         string                 `json:"dockerSource,omitempty"`
 	AppHostIP            string                 `json:"appHostIp,omitempty"`
 	HistoryRetentionDays int                    `json:"historyRetentionDays,omitempty"`
 	StorageMaxHistoryMB  int                    `json:"storageMaxHistoryMB,omitempty"`

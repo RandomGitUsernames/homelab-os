@@ -39,7 +39,7 @@ func (h dockerRoutes) register(mux *http.ServeMux) {
 			if tail == "" {
 				tail = "80"
 			}
-			if splitGateway() {
+			if remoteDockerSource() {
 				if _, err := strconv.Atoi(tail); err != nil {
 					tail = "80"
 				}
@@ -77,7 +77,10 @@ func (h dockerRoutes) register(mux *http.ServeMux) {
 			return
 		}
 		if splitGateway() {
-			remoteDockerAction(a, w, r, id, action)
+			// Container lifecycle on the gateway is an explicit operator decision
+			// (audit finding #2): the app host refuses it instead of acting on a
+			// remote router through the monitoring SSH bridge.
+			writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: container actions are managed on the gateway and disabled on the app host")
 			return
 		}
 		info, reqErr := http.NewRequestWithContext(r.Context(), "GET", "http://docker/containers/"+id+"/json", nil)
@@ -137,39 +140,4 @@ func (h dockerRoutes) register(mux *http.ServeMux) {
 	})
 
 	// ==================== NIKKI / MIHOMO CONTROL ====================
-}
-
-// remoteDockerAction performs container lifecycle actions on the gateway over SSH
-// in split deployments (inspect-confirm -> guard -> action -> audit).
-func remoteDockerAction(a *Agent, w http.ResponseWriter, r *http.Request, id, action string) {
-	out, err := runGatewayDockerOut(r.Context(), "inspect", "--format", "{{.Id}} {{.Name}}", id)
-	if err != nil {
-		log.Printf("docker remote inspect failed (%s): %v", id, err)
-		writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "Cannot confirm container")
-		return
-	}
-	fields := strings.Fields(strings.TrimSpace(out))
-	if len(fields) < 2 || !dockerContainerID.MatchString(fields[0]) || !strings.HasPrefix(fields[0], id) {
-		writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "Cannot confirm container")
-		return
-	}
-	name := strings.TrimPrefix(fields[1], "/")
-	db := dockerBridge{a}
-	if code, why := db.dockerActionGuard(r, name, action); code != 0 {
-		writeAPIError(w, code, apiErrorCodeForStatus(code), why)
-		return
-	}
-	if _, actErr := runGatewayDockerOut(r.Context(), action, fields[0]); actErr != nil {
-		log.Printf("docker remote action %s failed (%s): %v", action, id, actErr)
-		db.auditDockerAction(r, name, action, 500)
-		writeAPIError(w, http.StatusBadGateway, httpx.CodeUpstreamError, "Container action failed")
-		return
-	}
-	db.auditDockerAction(r, name, action, 200)
-	dockers := db.readDocker()
-	a.cache.mu.Lock()
-	a.cache.cachedDocker = dockers
-	a.cache.mu.Unlock()
-	a.publishTelemetryOnce()
-	writeJSON(w, map[string]any{"ok": true, "status": 200})
 }

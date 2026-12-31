@@ -616,7 +616,9 @@ test("UI03 Docker list, detail and action share the management lock and server c
     read("src/features/docker/DockerContainerList.tsx") +
     read("src/features/docker/DockerContainerDetail.tsx");
   for (const key of ["active","c"]) {
-    assert.ok(src.includes("disabled={busy || locked(" + key + ")}"));
+    // The management lock stays in the disabled chain; actionsDisabled adds the
+    // split-gateway refusal without weakening either guard.
+    assert.ok(src.includes("disabled={busy || locked(" + key + ") || actionsDisabled}"));
     assert.ok(src.includes("locked(" + key + ") && !canStart(" + key + ")"));
   }
   assert.match(src, /act !== "start" \|\| !canStart\(c\)/);

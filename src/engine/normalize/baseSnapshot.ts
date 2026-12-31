@@ -148,6 +148,7 @@ export interface LiveTelemetryPayload {
   mode: "live";
   compact?: boolean;
   timestamp: number;
+  controlsEnabled?: boolean;
   activeApps?: ActiveAppsSummary;
   wanRates?: NetworkSnapshot["wanRates"];
   traffic24h?: NetworkSnapshot["traffic24h"];
@@ -175,6 +176,8 @@ export interface LiveTelemetryPayload {
     host: string;
     osVersion: string;
     kernelVersion?: string;
+    /** Set when the gateway block is cached (gateway unreachable) in split mode. */
+    gatewayStale?: boolean;
     cpuPct?: number;
     cpuCores?: number[];
     memUsedGb?: number;

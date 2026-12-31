@@ -9,6 +9,19 @@ func (s *SiteConfig) RemoteGatewayEnabled() bool {
 	return s != nil && s.SplitGateway && strings.TrimSpace(s.GatewayNode.SSHHost) != ""
 }
 
+// DockerSourceIsRemote reports whether the container view is read from the
+// remote gateway. Split deployments default to the gateway; setting
+// dockerSource to "local" makes the app host report its own containers.
+func (s *SiteConfig) DockerSourceIsRemote() bool {
+	if s == nil {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(s.DockerSource), "local") {
+		return false
+	}
+	return s.RemoteGatewayEnabled()
+}
+
 // ControlsDisabled reports whether network-changing features (firewall, device
 // blocking, bandwidth controls, proxy switching) must stay off. In a split
 // deployment the kernel enforcement point lives on the gateway, not the app host.

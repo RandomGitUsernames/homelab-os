@@ -365,10 +365,16 @@ func (h gatewayOpsRoutes) handlePortForwardsGet(w http.ResponseWriter, r *http.R
 		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeServiceUnavailable, "failed to read the firewall configuration")
 		return
 	}
-	writeJSON(w, map[string]any{
+	resp := map[string]any{
 		"rules":         extractPortForwards(secs),
 		"reservedPorts": reservedGatewayPorts,
-	})
+	}
+	if s := activeSite(); s != nil && s.ControlsDisabled() {
+		// The console reads redirects from the gateway but cannot write them in
+		// split mode; flag the panel so it hides edits instead of mis-targeting.
+		resp["managedOnGateway"] = true
+	}
+	writeJSON(w, resp)
 }
 
 type canonicalPortForwardRule struct {
@@ -401,6 +407,12 @@ func portForwardConfirmTarget(req portForwardReq) string {
 }
 
 func (h gatewayOpsRoutes) handlePortForwardsPost(w http.ResponseWriter, r *http.Request) {
+	if s := activeSite(); s != nil && s.ControlsDisabled() {
+		// Split deployments redirect on the gateway; writing the app host's local
+		// firewall would silently do nothing on the real gateway (audit finding #1).
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: port forwarding is managed by the gateway and disabled on the app host")
+		return
+	}
 	var req portForwardReq
 	if err := decodeJSONBody(w, r, &req, 8192); err != nil {
 		writeDecodeJSONError(w, err, "invalid request parameter format")

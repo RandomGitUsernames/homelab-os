@@ -2526,4 +2526,10 @@ export const EN: Record<string, string> = {
   "未配置共享存储": "No shared storage configured",
   "该介质无 SMART 属性": "No SMART attributes on this media",
   "槽位 {0} / SPI NAND flash (ubifs)": "Slot {0} / SPI NAND flash (ubifs)",
+  // components/v5/SettingsV5.tsx — split gateway mode honesty (audit v1.1.4)
+  "Split 网关模式：此操作在网关上管理，应用主机上不可用": "Split gateway mode: this operation is managed on the gateway and unavailable on the app host",
+  "Split 网关模式：端口转发在网关上管理，应用主机上不可用": "Split gateway mode: port forwarding is managed on the gateway and unavailable on the app host",
+  "Split 网关模式：容器操作在网关上管理，应用主机上不可用": "Split gateway mode: container actions are managed on the gateway and unavailable on the app host",
+  "网关数据非实时": "Gateway data not live",
+  "网关连接中断，显示最近一次缓存数据；缓存过期后相关字段将清空": "Gateway unreachable: showing the last cached collection; fields clear once the cache expires",
 };

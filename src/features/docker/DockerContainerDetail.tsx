@@ -20,6 +20,7 @@ export interface DockerContainerDetailProps {
   compact: boolean;
   busy: boolean;
   actionError: string;
+  actionsDisabled: boolean;
   locked: (c: DockerContainer) => boolean;
   canStart: (c: DockerContainer) => boolean;
   pendingStop: (id: string) => boolean;
@@ -33,6 +34,7 @@ export function DockerContainerDetail({
   compact,
   busy,
   actionError,
+  actionsDisabled,
   locked,
   canStart,
   pendingStop,
@@ -104,8 +106,14 @@ export function DockerContainerDetail({
                   )}
                   <button
                     type="button"
-                    title={locked(active) ? tr("管理入口受保护") : undefined}
-                    disabled={busy || locked(active)}
+                    title={
+                      actionsDisabled
+                        ? tr("Split 网关模式：容器操作在网关上管理，应用主机上不可用")
+                        : locked(active)
+                          ? tr("管理入口受保护")
+                          : undefined
+                    }
+                    disabled={busy || locked(active) || actionsDisabled}
                     onClick={() => onAction(active, "restart")}
                     className="u5-btn u5-btn-secondary"
                   >
@@ -114,8 +122,14 @@ export function DockerContainerDetail({
                   </button>
                   <button
                     type="button"
-                    title={locked(active) && !canStart(active) ? tr("管理入口受保护") : undefined}
-                    disabled={busy || (locked(active) && !canStart(active))}
+                    title={
+                      actionsDisabled
+                        ? tr("Split 网关模式：容器操作在网关上管理，应用主机上不可用")
+                        : locked(active) && !canStart(active)
+                          ? tr("管理入口受保护")
+                          : undefined
+                    }
+                    disabled={busy || (locked(active) && !canStart(active)) || actionsDisabled}
                     onClick={() => onAction(active, active.status === "running" ? "stop" : "start")}
                     className={`u5-btn ${
                       active.status === "running" ? "u5-btn-danger" : "u5-btn-primary"

@@ -11,6 +11,7 @@ import { DockerContainerList } from "./DockerContainerList";
 import { DockerContainerDetail } from "./DockerContainerDetail";
 
 const selectDocker = (s: TelemetryState) => s.snap.docker;
+const selectControlsEnabled = (s: TelemetryState) => s.snap.controlsEnabled;
 
 export interface DockerV5Props {
   snap?: NetworkSnapshot;
@@ -20,6 +21,8 @@ export interface DockerV5Props {
 export function DockerV5({ snap, onDockerAction }: DockerV5Props) {
   const storeDocker = useTelemetrySlice(selectDocker);
   const docker = snap ? snap.docker : storeDocker;
+  const storeControlsEnabled = useTelemetrySlice(selectControlsEnabled);
+  const actionsDisabled = (snap ? snap.controlsEnabled : storeControlsEnabled) === false;
   const compact = useCompactLayout();
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState<"all" | "running" | "stopped">("all");
@@ -71,7 +74,7 @@ export function DockerV5({ snap, onDockerAction }: DockerV5Props) {
 
   const runAction = async (c: DockerContainer, act: "start" | "stop" | "restart") => {
     const protection = dockerProtection(c.name);
-    if (busy || (protection === "locked" && (act !== "start" || !canStart(c)))) return;
+    if (busy || actionsDisabled || (protection === "locked" && (act !== "start" || !canStart(c)))) return;
     const key = `${c.id}:${act}`;
     const fail = () => setActionError(tr("{0} 操作未完成，请重试", c.name));
     const run = async (token?: string) => {
@@ -179,6 +182,12 @@ export function DockerV5({ snap, onDockerAction }: DockerV5Props) {
         </div>
       </div>
 
+      {actionsDisabled && (
+        <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
+          {tr("Split 网关模式：容器操作在网关上管理，应用主机上不可用")}
+        </p>
+      )}
+
       {actionError && !active && (
         <p role="alert" className="text-[var(--u5-bad)]">
           {actionError}
@@ -190,6 +199,7 @@ export function DockerV5({ snap, onDockerAction }: DockerV5Props) {
         containers={filtered}
         busy={busy}
         busyKey={busyKey}
+        actionsDisabled={actionsDisabled}
         locked={locked}
         canStart={canStart}
         pendingStop={pendingStop}
@@ -203,6 +213,7 @@ export function DockerV5({ snap, onDockerAction }: DockerV5Props) {
         compact={compact}
         busy={busy}
         actionError={actionError}
+        actionsDisabled={actionsDisabled}
         locked={locked}
         canStart={canStart}
         pendingStop={pendingStop}

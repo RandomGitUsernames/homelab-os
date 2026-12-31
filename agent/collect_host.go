@@ -143,7 +143,8 @@ func (a *Agent) readSystem(conntrackTotal int) SystemTelemetry {
 		return out
 	}
 	if splitGateway() {
-		sys, _ := a.staleGatewaySystem(&out)
+		sys, stale := a.staleGatewaySystem(&out)
+		sys.GatewayStale = stale
 		return sys
 	}
 

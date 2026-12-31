@@ -298,7 +298,8 @@ export function SettingsSectionBody({
             <span className="u5-sec-title">{tr("外网宽带")}</span>
             <button
               type="button"
-              disabled={busyKey === "wan"}
+              disabled={busyKey === "wan" || snap.controlsEnabled === false}
+              title={snap.controlsEnabled === false ? tr("Split 网关模式：此操作在网关上管理，应用主机上不可用") : undefined}
               onClick={onWanReconnect}
               className={`u5-btn ${armedKey === "wan" ? "u5-btn-danger" : "u5-btn-secondary"}`}
             >
@@ -310,6 +311,11 @@ export function SettingsSectionBody({
               </span>
             </button>
           </div>
+          {snap.controlsEnabled === false && (
+            <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
+              {tr("Split 网关模式：此操作在网关上管理，应用主机上不可用")}
+            </p>
+          )}
           <div className="grid grid-cols-1 gap-x-8 gap-y-2.5 py-1 text-[length:var(--u5-fs-sm)] sm:grid-cols-2">
             <div className="flex justify-between">
               <span className="text-[var(--u5-ink-3)]">{tr("运营商线路")}</span>

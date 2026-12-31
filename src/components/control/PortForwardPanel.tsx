@@ -50,6 +50,7 @@ function isPrivateLanHostIp(ip: string): boolean {
 /** Firewall WAN-to-LAN port forwarding rules (UCI firewall.@redirect). */
 export function PortForwardPanel({ clients }: { clients: ClientDevice[] }) {
   const [rules, setRules] = useState<PortForwardRule[] | null>(null);
+  const [managed, setManaged] = useState(false);
   const [status, setStatus] = useState<{ loading: boolean; busy: boolean; msg: { tone: "ok" | "err"; text: string } | null }>({
     loading: false,
     busy: false,
@@ -70,8 +71,11 @@ export function PortForwardPanel({ clients }: { clients: ClientDevice[] }) {
   const load = useCallback(async (signal?: AbortSignal) => {
     setStatus((prev) => ({ ...prev, loading: true }));
     try {
-      const res = await getJSON<{ rules: PortForwardRule[] }>("/api/v1/system/port-forwards", signal);
-      if (!signal?.aborted) setRules(res.rules ?? []);
+      const res = await getJSON<{ rules: PortForwardRule[]; managedOnGateway?: boolean }>("/api/v1/system/port-forwards", signal);
+      if (!signal?.aborted) {
+        setRules(res.rules ?? []);
+        setManaged(res.managedOnGateway === true);
+      }
     } catch (e) {
       if (!signal?.aborted) setStatus((prev) => ({ ...prev, msg: { tone: "err", text: errorText(e) } }));
     } finally {
@@ -92,7 +96,7 @@ export function PortForwardPanel({ clients }: { clients: ClientDevice[] }) {
   }, [ui.armedDelete]);
 
   const mutate = async (payload: Record<string, unknown>, okText: string) => {
-    if (status.busy) return false;
+    if (status.busy || managed) return false;
     setStatus((prev) => ({ ...prev, busy: true, msg: null }));
     try {
       let headers: Record<string, string> = { "Content-Type": "application/json" };
@@ -199,7 +203,8 @@ export function PortForwardPanel({ clients }: { clients: ClientDevice[] }) {
         <div className="flex items-center gap-1.5">
           <Button
             variant={ui.openForm ? "secondary" : "secondary"}
-            disabled={status.busy}
+            disabled={status.busy || managed}
+            title={managed ? tr("Split 网关模式：端口转发在网关上管理，应用主机上不可用") : undefined}
             onClick={() => {
               setUi((prev) => ({ ...prev, openForm: !prev.openForm }));
               setStatus((prev) => ({ ...prev, msg: null }));
@@ -217,6 +222,12 @@ export function PortForwardPanel({ clients }: { clients: ClientDevice[] }) {
       {status.msg && (
         <div role="status" className={`ui-hairline-b px-4 py-2 text-[length:var(--u5-fs-sm)] ${status.msg.tone === "err" ? "text-[var(--u5-bad)]" : "text-[var(--u5-blue)]"}`}>
           {status.msg.text}
+        </div>
+      )}
+
+      {managed && (
+        <div className="ui-hairline-b px-4 py-2 text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
+          {tr("Split 网关模式：端口转发在网关上管理，应用主机上不可用")}
         </div>
       )}
 
@@ -285,11 +296,12 @@ export function PortForwardPanel({ clients }: { clients: ClientDevice[] }) {
                 <ToggleSwitch
                   checked={r.enabled}
                   ariaLabel={tr("切换 {0}", r.name || r.id)}
+                  disabled={status.busy || managed}
                   onChange={() => {
                     if (!status.busy) void mutate({ action: "toggle", id: r.id, enabled: !r.enabled }, !r.enabled ? tr("规则已启用") : tr("规则已停用"));
                   }}
                 />
-                <Button variant={ui.armedDelete === r.id ? "danger-solid" : "ghost"} disabled={status.busy} onClick={() => void handleDelete(r.id)}>
+                <Button variant={ui.armedDelete === r.id ? "danger-solid" : "ghost"} disabled={status.busy || managed} onClick={() => void handleDelete(r.id)}>
                   <Trash2 size={12} />
                   {ui.armedDelete === r.id && <span>{tr("确认删除")}</span>}
                 </Button>

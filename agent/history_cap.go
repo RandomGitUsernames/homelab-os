@@ -25,6 +25,14 @@ var historyCapProtected = map[string]bool{
 	"client-models.json":     true,
 	"control-devices.json":   true,
 	"bluetooth-aliases.json": true,
+	// Live state the cap must never reclaim: the rollback hard-link source kept
+	// by the deploy script, the token store, the rescue key, the proxy secret
+	// env and the safeops transaction journal.
+	"homelab-agent":   true,
+	"api-tokens.json": true,
+	"rescue.pem":      true,
+	"agent.env":       true,
+	"pending.json":    true,
 }
 
 // historyCapProtectedExt lists file suffixes that stay even when old: the
@@ -65,14 +73,24 @@ func (a *Agent) enforceHistoryStorageCap() {
 	var total int64
 	now := time.Now()
 	_ = filepath.WalkDir(root, func(p string, d os.DirEntry, err error) error {
-		if err != nil || d == nil || d.IsDir() {
+		if err != nil || d == nil {
+			return nil
+		}
+		name := d.Name()
+		if d.IsDir() {
+			// App code and deployment rollback bundles are not history. The
+			// console bundle must survive, and stage retention belongs to the
+			// deploy script's keep-newest policy, never to this budget (v1.1.4
+			// incident: the cap ate dist/ and gutted rollback bundles).
+			if name == "dist" || strings.HasPrefix(name, ".release.") {
+				return filepath.SkipDir
+			}
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil {
 			return nil
 		}
-		name := d.Name()
 		size := info.Size()
 		total += size
 		if historyCapProtected[name] || now.Sub(info.ModTime()) < historyCapKeepFresh {

@@ -106,6 +106,11 @@ func (r observeRoutes) register(mux *http.ServeMux) {
 // recoverDNS runs independently of analytics and admission of new writes.
 // A failed immediate rollback already used its first attempt.
 func (h *observeHandler) recoverDNS(first int) {
+	if splitGateway() {
+		// Split deployments run no local dnsmasq; rewrites are applied on the
+		// gateway, so there is nothing to recover here (audit finding #6).
+		return
+	}
 	a := h.agent
 	a.startWorker(func() {
 		for _, wait := range []time.Duration{0, 30 * time.Second, 2 * time.Minute}[first:] {

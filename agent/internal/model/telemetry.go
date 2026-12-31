@@ -152,6 +152,10 @@ type SystemTelemetry struct {
 	FanRPM         *int                 `json:"fanRpm"`
 	Fan            *FanTelemetry        `json:"fan,omitempty"`
 	HardwareIO     *HardwareIOTelemetry `json:"hardwareIo,omitempty"`
+	// GatewayStale marks a split-mode system block served from the last good
+	// gateway snapshot, or cleared after the cache expired (audit finding #7);
+	// the console shows gateway data as not live when set.
+	GatewayStale bool `json:"gatewayStale,omitempty"`
 }
 
 // NamedTemp is one named temperature sensor: a thermal zone type or an hwmon
@@ -366,12 +370,16 @@ type TelemetrySnapshot struct {
 	APNodes    []APNodeTelemetry  `json:"apNodes,omitempty"`
 	Mode       string             `json:"mode"`
 	Compact    bool               `json:"compact,omitempty"`
-	Timestamp  int64              `json:"timestamp"`
-	System     SystemTelemetry    `json:"system"`
-	Ports      []PortTelemetry    `json:"ports"`
-	Disks      []DiskTelemetry    `json:"disks"`
-	Clients    []ClientTelemetry  `json:"clients"`
-	Docker     []DockerTelemetry  `json:"docker"`
+	// ControlsEnabled is false when network-changing controls run on a separate
+	// gateway (split mode); the console disables controls that would mis-target
+	// the app host (audit finding #1).
+	ControlsEnabled bool              `json:"controlsEnabled"`
+	Timestamp       int64             `json:"timestamp"`
+	System          SystemTelemetry   `json:"system"`
+	Ports           []PortTelemetry   `json:"ports"`
+	Disks           []DiskTelemetry   `json:"disks"`
+	Clients         []ClientTelemetry `json:"clients"`
+	Docker          []DockerTelemetry `json:"docker"`
 	// PrivateDomains lets the console label the site's own domains.
 	PrivateDomains []string `json:"privateDomains,omitempty"`
 	// ProxyView carries the site's display preferences for proxy groups.

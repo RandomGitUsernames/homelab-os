@@ -58,6 +58,7 @@ export interface DockerContainerListProps {
   containers: DockerContainer[];
   busy: boolean;
   busyKey: string | null;
+  actionsDisabled: boolean;
   locked: (c: DockerContainer) => boolean;
   canStart: (c: DockerContainer) => boolean;
   pendingStop: (id: string) => boolean;
@@ -71,6 +72,7 @@ export function DockerContainerList({
   containers,
   busy,
   busyKey,
+  actionsDisabled,
   locked,
   canStart,
   pendingStop,
@@ -217,9 +219,17 @@ export function DockerContainerList({
                     <div className="inline-flex items-center justify-end gap-1" onClick={(e) => e.stopPropagation()}>
                       <button
                         type="button"
-                        disabled={busy || locked(c)}
+                        disabled={busy || locked(c) || actionsDisabled}
                         onClick={() => onAction(c, "restart")}
-                        title={locked(c) ? tr("管理入口受保护") : pendingRestart(c.id) ? tr("确认重启") : tr("重启容器")}
+                        title={
+                          actionsDisabled
+                            ? tr("Split 网关模式：容器操作在网关上管理，应用主机上不可用")
+                            : locked(c)
+                              ? tr("管理入口受保护")
+                              : pendingRestart(c.id)
+                                ? tr("确认重启")
+                                : tr("重启容器")
+                        }
                         className="inline-flex h-7 min-w-7 items-center justify-center rounded-[var(--u5-r-xs)] px-1.5 text-[length:var(--u5-fs-xs)] text-[var(--u5-ink-2)] hover:bg-[var(--u5-hover)] disabled:opacity-35"
                       >
                         {pendingRestart(c.id) ? (
@@ -230,10 +240,12 @@ export function DockerContainerList({
                       </button>
                       <button
                         type="button"
-                        disabled={busy || (locked(c) && !canStart(c))}
+                        disabled={busy || (locked(c) && !canStart(c)) || actionsDisabled}
                         onClick={() => onAction(c, running ? "stop" : "start")}
                         title={
-                          locked(c) && !canStart(c)
+                          actionsDisabled
+                            ? tr("Split 网关模式：容器操作在网关上管理，应用主机上不可用")
+                            : locked(c) && !canStart(c)
                             ? tr("管理入口受保护")
                             : running
                               ? pendingStop(c.id)

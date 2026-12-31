@@ -42,6 +42,10 @@ func (h systemRoutes) handleServiceControl(w http.ResponseWriter, r *http.Reques
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
+	if s := activeSite(); s != nil && s.ControlsDisabled() {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: service control is managed on the gateway and disabled on the app host")
+		return
+	}
 	var body struct {
 		Name   string `json:"name"`
 		Action string `json:"action"`
@@ -119,6 +123,10 @@ func (h systemRoutes) handleSystemSQM(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
 		return
 	}
+	if s := activeSite(); s != nil && s.ControlsDisabled() {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: SQM is managed by the gateway and disabled on the app host")
+		return
+	}
 	var body struct {
 		Enabled  bool `json:"enabled"`
 		DownKbps int  `json:"downKbps"`
@@ -181,6 +189,10 @@ func (h systemRoutes) handleWANReconnect(w http.ResponseWriter, r *http.Request)
 	a := h.a
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s := activeSite(); s != nil && s.ControlsDisabled() {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: WAN redial is managed by the gateway and disabled on the app host")
 		return
 	}
 	if !a.confirmed(r, "wan-reconnect", "wan") {
@@ -259,6 +271,10 @@ func (h systemRoutes) handleSystemReboot(w http.ResponseWriter, r *http.Request)
 	a := h.a
 	if r.Method != http.MethodPost {
 		writeAPIError(w, http.StatusMethodNotAllowed, httpx.CodeMethodNotAllowed, "method not allowed")
+		return
+	}
+	if s := activeSite(); s != nil && s.ControlsDisabled() {
+		writeAPIError(w, http.StatusServiceUnavailable, httpx.CodeUnavailable, "Split gateway mode: gateway reboot is not available from the app host")
 		return
 	}
 	if !a.confirmed(r, "reboot", "router") {

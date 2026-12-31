@@ -234,7 +234,7 @@ func (d dockerBridge) auditDockerAction(r *http.Request, n, act string, st int) 
 	dc.AuditAction(r, n, act, st, d.noteDockerAction, d.a.recordAudit)
 }
 func (d dockerBridge) readDocker() []DockerTelemetry {
-	if splitGateway() {
+	if remoteDockerSource() {
 		s := remoteDockerCached()
 		if s == nil || !s.ok {
 			return nil

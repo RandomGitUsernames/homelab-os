@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-const AgentVersion = "1.1.3"
+const AgentVersion = "1.1.5"
 
 type Config struct {
 	ListenAddr   string

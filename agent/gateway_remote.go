@@ -37,6 +37,15 @@ func splitGateway() bool {
 	return s != nil && s.RemoteGatewayEnabled()
 }
 
+// remoteDockerSource reports whether the Docker view is read from the remote
+// gateway. It follows split mode unless site.json sets dockerSource to "local",
+// which makes the app host show its own containers while gateway network data
+// stays bridged over SSH.
+func remoteDockerSource() bool {
+	s := activeSite()
+	return s != nil && s.DockerSourceIsRemote()
+}
+
 type remoteStation struct {
 	mac          string
 	rxB          uint64

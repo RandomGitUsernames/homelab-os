@@ -189,7 +189,7 @@ func readInitdEnabled(service string) (bool, error) {
 
 func (a *Agent) fetchDockerStats() map[string]dockerStatSample {
 	res := make(map[string]dockerStatSample)
-	if splitGateway() {
+	if remoteDockerSource() {
 		// Containers live on the remote gateway; stats arrive with the docker snapshot.
 		return res
 	}

@@ -57,6 +57,7 @@ export function SettingsV5({ section, onSelectSection, onCloseSection, snap: sna
     [snapProp, storeSlice],
   );
   const compact = useCompactLayout();
+  const splitMode = snap.controlsEnabled === false;
   const active: SettingKey = section === "main" ? "firewall" : section;
   const mobileDrill = section !== "main";
   const [query, setQuery] = useState("");
@@ -150,11 +151,22 @@ export function SettingsV5({ section, onSelectSection, onCloseSection, snap: sna
   const systemMaintenanceSlot = (
     <section className="u5-m-card flex flex-col gap-3 p-4 lg:!rounded-none lg:!border-0 lg:!border-t lg:!border-[var(--u5-hairline)] lg:!bg-transparent lg:px-0 lg:pb-0 lg:pt-5 lg:!shadow-none">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 className="u5-sec-title">{tr("网关维护")}</h2>
+        <div className="flex flex-wrap items-center gap-2">
+          <h2 className="u5-sec-title">{tr("网关维护")}</h2>
+          {snap.router.gatewayStale && (
+            <span
+              className="u5-badge bg-[var(--u5-subtle)] text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-2)]"
+              title={tr("网关连接中断，显示最近一次缓存数据；缓存过期后相关字段将清空")}
+            >
+              {tr("网关数据非实时")}
+            </span>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <button
             type="button"
-            disabled={busyKey !== null}
+            disabled={busyKey !== null || splitMode}
+            title={splitMode ? tr("Split 网关模式：此操作在网关上管理，应用主机上不可用") : undefined}
             onClick={() => void handleWanReconnect()}
             className={`u5-btn ${armedKey === "wan" ? "u5-btn-danger" : "u5-btn-secondary"}`}
           >
@@ -164,7 +176,8 @@ export function SettingsV5({ section, onSelectSection, onCloseSection, snap: sna
           </button>
           <button
             type="button"
-            disabled={busyKey !== null}
+            disabled={busyKey !== null || splitMode}
+            title={splitMode ? tr("Split 网关模式：此操作在网关上管理，应用主机上不可用") : undefined}
             onClick={() => void handleReboot()}
             className="u5-btn u5-btn-danger"
           >
@@ -173,10 +186,16 @@ export function SettingsV5({ section, onSelectSection, onCloseSection, snap: sna
           </button>
         </div>
       </div>
-      {armedKey && (
-        <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-bad)]" role="alert">
-          {armedKey === "wan" ? tr("重拨会中断全屋外网连接") : tr("重启主路由会中断网络和管理连接")}
+      {splitMode ? (
+        <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-ink-3)]">
+          {tr("Split 网关模式：此操作在网关上管理，应用主机上不可用")}
         </p>
+      ) : (
+        armedKey && (
+          <p className="text-[length:var(--u5-fs-sm)] text-[var(--u5-bad)]" role="alert">
+            {armedKey === "wan" ? tr("重拨会中断全屋外网连接") : tr("重启主路由会中断网络和管理连接")}
+          </p>
+        )
       )}
     </section>
   );

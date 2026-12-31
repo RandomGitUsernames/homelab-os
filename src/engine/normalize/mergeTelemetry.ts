@@ -105,6 +105,7 @@ export function mergeLiveTelemetry(
       typeof sys.kernelVersion === "string" && sys.kernelVersion
         ? `Linux ${sys.kernelVersion}`
         : base.router.kernelVersion,
+    gatewayStale: sys.gatewayStale === true ? true : undefined,
     gatewayIp:
       inferGatewayIp(
         (sys as { lanIp?: string }).lanIp,
@@ -644,6 +645,7 @@ export function mergeLiveTelemetry(
     ...base,
     freshness: "live",
     flowsFreshness,
+    controlsEnabled: live?.controlsEnabled !== false,
     activeApps: nextActiveApps,
     tick: base.tick + 1,
     sampledAt,

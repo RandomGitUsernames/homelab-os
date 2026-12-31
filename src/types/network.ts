@@ -435,6 +435,8 @@ export type SnapshotFreshness = "connecting" | "live" | "paused" | "stale";
 export interface NetworkSnapshot {
   freshness: SnapshotFreshness;
   flowsFreshness?: "live" | "stale";
+  /** False when network-changing controls run on a separate gateway (split mode); controls that would mis-target the app host are disabled. */
+  controlsEnabled?: boolean;
   activeApps?: ActiveAppsSummary;
   sampledAt: number;
   wanRates: RateSample[];
@@ -448,6 +450,8 @@ export interface NetworkSnapshot {
     cpuModel: string;
     osVersion: string;
     kernelVersion: string;
+    /** True when the gateway block is served from the last good cache (gateway unreachable). */
+    gatewayStale?: boolean;
     gatewayIp?: string;
     uptimeSec?: number;
     cpuLoadPct?: number;
