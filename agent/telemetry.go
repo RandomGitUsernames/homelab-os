@@ -653,6 +653,24 @@ func buildAPNodesTelemetry(site *config.SiteConfig, clients []ClientTelemetry, p
 				cWired++
 			}
 		}
+		// Availability is a property of the radios, not of the client count:
+		// iwinfo only reports a channel for an interface that is actually up,
+		// so a node whose stations are all asleep is still online. Deriving
+		// this from attached clients alone reported healthy radios as Offline
+		// whenever nothing happened to be associated.
+		radioUp := false
+		for _, r := range radios {
+			belongs := nodeHasRadioIface(cfgAP, r.Iface)
+			if !belongs {
+				if u, _, _ := classifyAPIfname(site, r.Iface); u == id {
+					belongs = true
+				}
+			}
+			if belongs && r.Channel > 0 {
+				radioUp = true
+				break
+			}
+		}
 		node := APNodeTelemetry{
 			ID:                id,
 			Name:              name,
@@ -668,7 +686,7 @@ func buildAPNodesTelemetry(site *config.SiteConfig, clients []ClientTelemetry, p
 			Clients6g:         c6,
 			ClientsIot:        cIot,
 			ClientsWired:      cWired,
-			Online:            (matched != nil && matched.Online) || (c5+c24+c6+cIot+cWired) > 0,
+			Online:            radioUp || (matched != nil && matched.Online) || (c5+c24+c6+cIot+cWired) > 0,
 		}
 		if !cfgAP.IsMesh {
 			// Channel labels are per node: only radios whose iface belongs to

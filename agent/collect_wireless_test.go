@@ -576,3 +576,39 @@ func TestBuildAPNodesTelemetry(t *testing.T) {
 		t.Fatalf("mesh satellite should not copy primary AP channels: %+v", satAP)
 	}
 }
+
+// A radio with no associated stations is still an up radio. Availability must
+// not be inferred from the client count, or every AP reads Offline whenever
+// nothing happens to be connected.
+func TestBuildAPNodesTelemetryRadioUpWithoutClients(t *testing.T) {
+	site := &config.SiteConfig{
+		APNodes: []config.APNode{
+			{ID: "ap-main", Name: "Main AP", IP: "192.0.2.2", MAC: "02:00:00:AA:01:01"},
+		},
+		InfraMACs: []string{"02:00:00:AA:01:01"},
+	}
+	site.Normalize()
+
+	up := []RadioTelemetry{
+		{Iface: "wl0", Band: "5 GHz", Channel: 36},
+		{Iface: "wl1", Band: "2.4 GHz", Channel: 1},
+	}
+	got := buildAPNodesTelemetry(site, nil, nil, up)
+	if len(got) != 1 {
+		t.Fatalf("len(apNodes) = %d, want 1", len(got))
+	}
+	if !got[0].Online {
+		t.Fatalf("up radios with zero clients must stay online: %+v", got[0])
+	}
+	if got[0].Channel5g == "" || got[0].Channel24g == "" {
+		t.Fatalf("channels must still be reported without clients: %+v", got[0])
+	}
+
+	down := buildAPNodesTelemetry(site, nil, nil, []RadioTelemetry{{Iface: "wl0", Band: "5 GHz", Channel: 0}})
+	if len(down) != 1 {
+		t.Fatalf("len(apNodes) = %d, want 1", len(down))
+	}
+	if down[0].Online {
+		t.Fatalf("a radio with no channel and no clients is offline: %+v", down[0])
+	}
+}
